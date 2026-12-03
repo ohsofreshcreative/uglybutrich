@@ -983,7 +983,7 @@ class SequenceService
 
 		if ($notBeforeNow) {
 			$now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-			$at = $at < $now ? SendWindow::next($now, $settings['window']) : $at;
+			$at = $at < $now ? SendWindow::due($now, 0, $settings['window']) : $at;
 		}
 
 		$this->db->update(Tables::SEQ_MESSAGES, ['status' => 'scheduled', 'scheduled_at' => SendWindow::mysql($at), 'updated_at' => Db::now()], ['id' => (int) $scheduled['id']]);

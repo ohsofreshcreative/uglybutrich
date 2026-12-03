@@ -35,6 +35,7 @@ ok(validateSteps([s('A', 0, false)]).some((e) => e.includes('aktywna')), 'wszyst
 ok(JSON.stringify(cleanSteps([{ ...s('A', '5'), _key: 'x', id: 7 }])) === '[{"subject":"A","body":"Treść A","delay_days":5,"is_active":true}]', 'dane do API bez pól pomocniczych, odstęp jako liczba');
 ok(windowLabel({ days: [1, 2, 3, 4, 5], from: '09:00', to: '16:00', timezone: 'Europe/Warsaw' }) === 'Pn–Pt 09:00–16:00 (Europe/Warsaw)', 'etykieta okna: dni robocze');
 ok(windowLabel({ days: [2, 4], from: '10:00', to: '12:00', timezone: 'UTC' }) === 'Wt, Cz 10:00–12:00 (UTC)', 'etykieta okna: wybrane dni');
+ok(windowLabel({ days: [1, 2, 3, 4, 5], from: '09:00', to: '16:00', timezone: 'Europe/Warsaw', at: '09:30' }) === 'Pn–Pt 09:00–16:00 (Europe/Warsaw), wysyłka o 09:30', 'etykieta okna: godzina wysyłki');
 ok(insertAt('Dzień dobry ,', 12, 12, '{{contact_first_name}}') === 'Dzień dobry {{contact_first_name}},', 'wstawienie zmiennej w miejscu kursora');
 for (const k of ['draft', 'scheduled', 'active', 'paused', 'completed', 'cancelled', 'error']) ok(typeof SEQ_TONES[k] === 'string', `ton statusu sekwencji: ${k}`);
 for (const k of ['pending', 'scheduled', 'sending', 'sent', 'failed', 'cancelled', 'unknown_result']) ok(typeof MSG_TONES[k] === 'string', `ton statusu wiadomości: ${k}`);

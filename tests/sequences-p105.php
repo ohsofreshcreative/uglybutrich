@@ -48,6 +48,14 @@ UbrT::eq('2026-10-12 08:00:00', SendWindow::mysql(SendWindow::next($utc('2026-10
 UbrT::eq('2026-10-26 08:00:00', SendWindow::mysql(SendWindow::next($utc('2026-10-26 05:00:00'), $wWarsaw)), '29. czas zimowy (po 25.10): 09:00 PL = 08:00 UTC');
 UbrT::ok(SendWindow::next($utc('2026-10-17 10:00:00'), $wWarsaw) == SendWindow::next($utc('2026-10-17 10:00:00'), $wWarsaw), '29. przesunięcie deterministyczne (te same dane → ten sam termin)');
 UbrT::ok(SendWindow::normalize(['days' => [9], 'from' => '25:00', 'to' => '08:00', 'timezone' => 'Mars/Base'])['timezone'] === 'Europe/Warsaw', 'okno: niepoprawne wartości → domyślne (bez błędów)');
+$wAt = ['at' => '09:30'] + $wWarsaw;
+UbrT::eq('2026-10-12 07:30:00', SendWindow::mysql(SendWindow::due($utc('2026-10-12 06:00:00'), 0, $wAt)), 'godzina wysyłki 09:30: start o 08:00 PL → dziś 09:30');
+UbrT::eq('2026-10-13 07:30:00', SendWindow::mysql(SendWindow::due($utc('2026-10-12 08:00:00'), 0, $wAt)), 'godzina wysyłki: 09:30 już minęła → jutro 09:30 (nie „od razu w oknie”)');
+UbrT::eq('2026-10-15 07:30:00', SendWindow::mysql(SendWindow::due($utc('2026-10-12 07:30:05'), 3, $wAt)), 'godzina wysyłki: kolejny krok +3 dni o 09:30 (sekundy po wysyłce nie przesuwają o dzień)');
+UbrT::eq('2026-10-19 07:30:00', SendWindow::mysql(SendWindow::due($utc('2026-10-16 12:00:00'), 0, $wAt)), 'godzina wysyłki: piątek po 09:30 → poniedziałek 09:30');
+UbrT::eq('2026-10-12 08:10:00', SendWindow::mysql(SendWindow::next($utc('2026-10-12 08:10:00'), $wAt)), 'godzina wysyłki: odroczenie z limitu skrzynki zostaje w oknie (bez przeskoku na jutro)');
+$nAt = SendWindow::normalize(['at' => '07:00'] + $wWarsaw);
+UbrT::ok($nAt['from'] === '07:00' && $nAt['at'] === '07:00' && SendWindow::normalize(['at' => '7:99'] + $wWarsaw)['at'] === null && str_contains(SendWindow::describe($wAt), 'wysyłka o 09:30'), 'godzina wysyłki przed oknem rozszerza okno; niepoprawna → brak; opis okna z godziną');
 
 $missing = [];
 $r = TemplateRenderer::render("Dzień dobry {{contact_first_name}}, firma {{company_name}}.", ['company_name' => '<b>ABC</b> & Syn<script>x</script>', 'contact_first_name' => ''], $missing);

@@ -79,7 +79,7 @@ export function cleanSteps(steps) {
 export function windowLabel(w) {
   if (!w) return '—';
   const days = (w.days || []).join(',') === '1,2,3,4,5' ? 'Pn–Pt' : DAYS.filter(([d]) => (w.days || []).includes(d)).map(([, l]) => l).join(', ');
-  return `${days} ${w.from}–${w.to} (${w.timezone})`;
+  return `${days} ${w.from}–${w.to} (${w.timezone})` + (w.at ? `, wysyłka o ${w.at}` : '');
 }
 
 /** Wstawienie zmiennej w miejscu kursora (pole tekstowe). */
@@ -237,7 +237,7 @@ export function registerSequences(Alpine) {
     },
     newCampaign() {
       this.preview = null;
-      this.form = { id: null, name: '', description: '', scope: this.can('sequences.templates') ? 'shared' : 'personal', status: 'draft', window: { days: [1, 2, 3, 4, 5], from: '09:00', to: '16:00', timezone: 'Europe/Warsaw' }, steps: [newStep()], can_edit: true };
+      this.form = { id: null, name: '', description: '', scope: this.can('sequences.templates') ? 'shared' : 'personal', status: 'draft', window: { days: [1, 2, 3, 4, 5], from: '09:00', to: '16:00', timezone: 'Europe/Warsaw', at: null }, steps: [newStep()], can_edit: true };
       this.$nextTick(() => document.getElementById('cmp-name')?.focus());
     },
     async editCampaign(c) {
@@ -478,6 +478,7 @@ export function registerSequences(Alpine) {
     approve: { confirm: false, test_mode: false },
     conflict: null,
     editing: null,
+    sendAt: '',
     poll: null,
 
     async init() {
@@ -520,6 +521,7 @@ export function registerSequences(Alpine) {
       try {
         this.detail = await api(`/sequences/items/${seqId}`);
         this.form = this.detail.status === 'draft' ? this.toForm(this.detail) : null;
+        this.sendAt = this.detail.settings?.window?.at || '';
         if (this.form && this.detail.can_manage !== false) this.ensureMailboxes().catch(() => {});
         this.approve = { confirm: false, test_mode: !this.detail.mailbox || this.detail.mailbox.provider === 'test' };
         this.conflict = null;
@@ -644,6 +646,20 @@ export function registerSequences(Alpine) {
         window.dispatchEvent(new CustomEvent('ubr:sequences-changed'));
         if (action === 'delete') this.detail = null;
         await this.load(action === 'delete' ? null : this.detail.id);
+      } catch (e) {
+        this.$store.ubr.error(e);
+      } finally {
+        this.busy = false;
+      }
+    },
+    /** Zmiana godziny wysyłki trwającej sekwencji — niewysłane wiadomości przeplanowane (serwer), wysłane bez zmian. */
+    async saveSendAt() {
+      this.busy = true;
+      try {
+        await api(`/sequences/items/${this.detail.id}`, { method: 'POST', body: { settings: { window: { ...this.detail.settings.window, at: this.sendAt || null } } } });
+        this.$store.ubr.toast(this.sendAt ? `Kolejne wiadomości wyjdą o ${this.sendAt}.` : 'Kolejne wiadomości — najbliższy moment w oknie wysyłki.');
+        window.dispatchEvent(new CustomEvent('ubr:sequences-changed'));
+        await this.open(this.detail.id);
       } catch (e) {
         this.$store.ubr.error(e);
       } finally {

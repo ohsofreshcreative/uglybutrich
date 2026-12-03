@@ -11,10 +11,13 @@ use DateTimeZone;
  * Deterministyczne: ten sam termin wejściowy i te same ustawienia dają zawsze ten sam wynik. Termin poza oknem
  * jest przesuwany na NAJBLIŻSZY dozwolony moment (początek okna tego samego dnia albo kolejnego dozwolonego dnia),
  * z uwzględnieniem strefy czasowej (także zmian czasu letni / zimowy). Wszystkie terminy w bazie — UTC.
+ *
+ * Opcjonalna godzina wysyłki (`at`, np. 09:30): każda wiadomość jest planowana na tę godzinę w swoim dniu (`due()`).
+ * Okno od–do nadal ogranicza wysyłkę — opóźnienia z limitów skrzynki / ponowień przesuwają w obrębie okna (`next()`).
  */
 final class SendWindow
 {
-	public const DEFAULT = ['days' => [1, 2, 3, 4, 5], 'from' => '09:00', 'to' => '16:00', 'timezone' => 'Europe/Warsaw'];
+	public const DEFAULT = ['days' => [1, 2, 3, 4, 5], 'from' => '09:00', 'to' => '16:00', 'timezone' => 'Europe/Warsaw', 'at' => null];
 
 	public const DAY_LABELS = [1 => 'Pn', 2 => 'Wt', 3 => 'Śr', 4 => 'Cz', 5 => 'Pt', 6 => 'So', 7 => 'Nd'];
 
@@ -22,7 +25,7 @@ final class SendWindow
 	 * Ustawienia po walidacji (nieznane wartości → domyślne).
 	 *
 	 * @param array<string, mixed> $s
-	 * @return array{days: list<int>, from: string, to: string, timezone: string}
+	 * @return array{days: list<int>, from: string, to: string, timezone: string, at: ?string}
 	 */
 	public static function normalize(array $s): array
 	{
@@ -37,8 +40,18 @@ final class SendWindow
 		}
 
 		$tz = is_string($s['timezone'] ?? null) && in_array($s['timezone'], timezone_identifiers_list(), true) ? $s['timezone'] : self::DEFAULT['timezone'];
+		$at = $time($s['at'] ?? null, null);
 
-		return ['days' => $days ?: self::DEFAULT['days'], 'from' => $from, 'to' => $to, 'timezone' => $tz];
+		// Godzina wysyłki poza oknem → okno rozszerzone tak, żeby ją obejmowało (bez cichego pomijania wyboru użytkownika).
+		if ($at !== null) {
+			$from = min($from, $at);
+
+			if ($at >= $to) {
+				$to = $at >= '23:00' ? '23:59' : sprintf('%02d:%s', (int) substr($at, 0, 2) + 1, substr($at, 3, 2));
+			}
+		}
+
+		return ['days' => $days ?: self::DEFAULT['days'], 'from' => $from, 'to' => $to, 'timezone' => $tz, 'at' => $at];
 	}
 
 	/** Czy moment (UTC) mieści się w oknie wysyłki. */
@@ -96,9 +109,28 @@ final class SendWindow
 	 */
 	public static function due(DateTimeImmutable $afterUtc, int $delayDays, array $settings): DateTimeImmutable
 	{
+		$s = self::normalize($settings);
 		$base = $delayDays > 0 ? $afterUtc->modify('+' . $delayDays . ' day') : $afterUtc;
 
-		return self::next($base, $settings);
+		if ($s['at'] === null) {
+			return self::next($base, $s);
+		}
+
+		// Stała godzina: dzień wynikający z odstępu (lokalnie), o godzinie `at`; przy odstępie 0 — najbliższa przyszła taka godzina.
+		$local = $base->setTimezone(new DateTimeZone($s['timezone']));
+		[$h, $m] = array_map('intval', explode(':', $s['at']));
+
+		for ($i = 0; $i < 15; $i++) {
+			$slot = $local->setTime(0, 0)->modify('+' . $i . ' day')->setTime($h, $m);
+
+			if (! in_array((int) $slot->format('N'), $s['days'], true) || ($i === 0 && $delayDays === 0 && $slot < $local)) {
+				continue;
+			}
+
+			return $slot->setTimezone(new DateTimeZone('UTC'));
+		}
+
+		return self::next($base, $s);
 	}
 
 	public static function utc(string $mysql): DateTimeImmutable
@@ -117,6 +149,6 @@ final class SendWindow
 		$s = self::normalize($settings);
 		$days = $s['days'] === [1, 2, 3, 4, 5] ? 'Pn–Pt' : implode(', ', array_map(fn ($d) => self::DAY_LABELS[$d], $s['days']));
 
-		return sprintf('%s %s–%s (%s)', $days, $s['from'], $s['to'], $s['timezone']);
+		return sprintf('%s %s–%s (%s)', $days, $s['from'], $s['to'], $s['timezone']) . ($s['at'] ? ', wysyłka o ' . $s['at'] : '');
 	}
 }

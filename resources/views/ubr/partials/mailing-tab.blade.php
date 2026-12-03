@@ -99,6 +99,10 @@
 						</dl>
 						<p class="text-[12px] text-danger font-semibold" x-show="detail.error" x-text="detail.error?.message"></p>
 						<p class="text-[12px] text-ink-muted" x-text="'Okno wysyłki: ' + detail.window_label"></p>
+						<div class="flex flex-wrap items-end gap-2" x-show="detail.can_manage && ['scheduled','active','paused'].includes(detail.status)">
+							<label class="text-[12px]">Godzina wysyłki <input type="time" class="ubr-input h-9" x-model="sendAt" aria-label="Godzina wysyłki kolejnych wiadomości"></label>
+							<button type="button" class="ubr-btn-ghost ubr-btn-sm" @click="saveSendAt()" :disabled="busy || sendAt === (detail.settings?.window?.at || '')">Zmień godzinę</button>
+						</div>
 						<div class="flex flex-wrap gap-2" x-show="detail.can_manage">
 							<button type="button" class="ubr-btn-ghost ubr-btn-sm" x-show="['scheduled','active','error'].includes(detail.status)" @click="control('pause')" :disabled="busy" data-seq-pause>@include('ubr.partials.icon', ['name' => 'pause', 'class' => 'size-3.5']) Wstrzymaj</button>
 							<button type="button" class="ubr-btn-ghost ubr-btn-sm" x-show="['paused','error'].includes(detail.status)" @click="control('resume')" :disabled="busy" data-seq-resume>@include('ubr.partials.icon', ['name' => 'play', 'class' => 'size-3.5']) Wznów</button>
@@ -139,6 +143,9 @@
 									</div>
 									<label>Od godziny <input type="time" class="ubr-input h-9" x-model="form.window.from"></label>
 									<label>Do godziny <input type="time" class="ubr-input h-9" x-model="form.window.to"></label>
+									<label class="sm:col-span-2">Godzina wysyłki (opcjonalnie) <input type="time" class="ubr-input h-9" :value="form.window.at || ''" @input="form.window.at = $event.target.value || null">
+										<span class="block text-[11px] text-ink-muted">Każda wiadomość wyjdzie o tej godzinie w swoim dniu (kolejne firmy po kilka minut, wg limitu skrzynki). Puste = najbliższy moment w oknie od–do.</span>
+									</label>
 									<label>Strefa czasowa
 										<select class="ubr-input h-9" x-model="form.window.timezone"><option>Europe/Warsaw</option><option>Europe/London</option><option>Europe/Berlin</option><option>UTC</option></select>
 									</label>

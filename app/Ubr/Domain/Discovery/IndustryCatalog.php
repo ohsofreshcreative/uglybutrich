@@ -195,6 +195,18 @@ final class IndustryCatalog
 				'pkd' => ['29.'],
 				'osm' => [['industrial', 'automotive']],
 			],
+			// Sklep internetowy to model sprzedaży, nie produkt — trafność tylko z deklaracji źródła (tagi, PKD 47.91 itp.).
+			// Bez tagów OSM: sklepy w OSM to sklepy stacjonarne.
+			'ecommerce' => [
+				'label' => 'Sklepy internetowe (e-commerce)',
+				'terms' => ['sklep internetow', 'sklep online', 'e-commerce', 'ecommerce', 'e-sklep', 'esklep', 'online store', 'online shop', 'webshop', 'internet retail'],
+				'phrases' => ['sklep internetowy', 'sklepy internetowe', 'sklep online', 'sklepy online', 'e-commerce', 'ecommerce', 'e-sklep', 'sprzedaż internetowa', 'sprzedaż przez internet', 'handel internetowy'],
+				'apollo' => ['e-commerce', 'ecommerce', 'online retail', 'online store', 'online shop', 'internet retail'],
+				'sic' => ['5961'],
+				'naics' => ['4541'],
+				'pkd' => ['47.91'],
+				'osm' => [],
+			],
 		]);
 	}
 

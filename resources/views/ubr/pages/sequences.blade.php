@@ -107,6 +107,7 @@
 								<div class="grid gap-2 sm:grid-cols-3">
 									<label>Od <input type="time" class="ubr-input h-9" x-model="form.window.from"></label>
 									<label>Do <input type="time" class="ubr-input h-9" x-model="form.window.to"></label>
+									<label title="Opcjonalnie: każda wiadomość wyjdzie o tej godzinie w swoim dniu (kolejne po kilku minutach, wg limitu skrzynki). Puste = najbliższy moment w oknie.">Godzina wysyłki <input type="time" class="ubr-input h-9" :value="form.window.at || ''" @input="form.window.at = $event.target.value || null"></label>
 									<label>Strefa <select class="ubr-input h-9" x-model="form.window.timezone"><option>Europe/Warsaw</option><option>Europe/London</option><option>Europe/Berlin</option><option>UTC</option></select></label>
 								</div>
 							</div>
@@ -393,6 +394,7 @@
 								<div class="grid gap-2 sm:grid-cols-3">
 									<label>Od <input type="time" class="ubr-input h-9" x-model="settings.settings.window.from"></label>
 									<label>Do <input type="time" class="ubr-input h-9" x-model="settings.settings.window.to"></label>
+									<label title="Opcjonalnie: każda wiadomość wyjdzie o tej godzinie w swoim dniu (kolejne po kilku minutach, wg limitu skrzynki). Puste = najbliższy moment w oknie.">Godzina wysyłki <input type="time" class="ubr-input h-9" :value="settings.settings.window.at || ''" @input="settings.settings.window.at = $event.target.value || null"></label>
 									<label>Strefa <select class="ubr-input h-9" x-model="settings.settings.window.timezone"><template x-for="tz in settings.timezones" :key="tz"><option :value="tz" x-text="tz" :selected="tz === settings.settings.window.timezone"></option></template></select></label>
 								</div>
 							</div>
