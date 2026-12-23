@@ -180,6 +180,19 @@ class OnOrbitRunner
 			'status_id' => $statusId,
 			'description' => $content['block'],
 		];
+
+		// Szansa z „Przejmij firmę” → termin = dzień przejęcia (czas lokalny WP). Data z chwili zlecenia, nie wykonania:
+		// ponowienie z tym samym Idempotency-Key musi wysłać identyczną treść także po północy.
+		if (($job['trigger_type'] ?? '') === 'claim') {
+			$claimedAt = strtotime((string) ($job['created_at'] ?? '') . ' UTC');
+			$payload['due_date'] = wp_date('Y-m-d', $claimedAt ?: time());
+		}
+
+		// Przypisanie do handlowca = osoba OnOrbit z tym samym e-mailem (jak pole „Właściciel”); bez dopasowania — bez przypisania.
+		if (! empty($target['onorbit_user_id'])) {
+			$payload['assignee_ids'] = [(int) $target['onorbit_user_id']];
+		}
+
 		$values = self::salesValues((array) ($list['data']['fields'] ?? []), $content, $target, []);
 
 		if ($values) {
@@ -291,9 +304,11 @@ class OnOrbitRunner
 	private function content(TenantContext $ctx, int $companyId): array
 	{
 		$content = $this->builder->build($ctx, $companyId, ['task_name_template' => '{company}']);
-		$industry = app(\App\Ubr\Infrastructure\Repositories\CompanyRepository::class)->find($companyId)['industry'] ?? null;
+		$company = app(\App\Ubr\Infrastructure\Repositories\CompanyRepository::class)->find($companyId) ?? [];
+		$industry = $company['industry'] ?? null;
 		// Klucz katalogu → etykieta (dopasowanie do opcji pola „Branża” po nazwie); inaczej wartość ze źródła.
 		$content['industry'] = \App\Ubr\Domain\Discovery\IndustryCatalog::get($industry)['label'] ?? $industry;
+		$content['website'] = \App\Ubr\Infrastructure\Http\UrlGuard::httpUrl($company['website_url'] ?? null);
 
 		return $content;
 	}
@@ -377,7 +392,86 @@ class OnOrbitRunner
 			}
 		}
 
+		return $out + self::contactValues($fields, $content, $current);
+	}
+
+	/** Zwykłe pola listy (bez sales_key) na dane kontaktowe firmy: klucz => [nazwy pól, typy OnOrbit]. */
+	public const CONTACT_FIELDS = [
+		'decision_maker_phone' => [['telefon decydenta', 'decision maker phone', 'dm phone', 'direct phone'], ['phone', 'text']],
+		'contact_number' => [['telefon', 'contact number', 'phone', 'numer telefonu', 'telefon firmy', 'company phone', 'tel', 'tel.'], ['phone', 'text']],
+		'lead_email' => [['e-mail', 'email', 'mail', 'lead email', 'company email', 'adres e-mail'], ['email', 'text']],
+		'website' => [['www', 'strona', 'strona www', 'website', 'url', 'strona internetowa'], ['url', 'text']],
+	];
+
+	/**
+	 * Telefon firmy, telefon decydenta, e-mail ogólny i strona WWW do zwykłych pól listy „Leads”: najpierw po nazwie
+	 * (zgodny typ), potem jedyne pole danego typu (telefon / e-mail / url). Telefon decydenta tylko po nazwie.
+	 * Wypełnione pola nie są nadpisywane; wartość niezgodna z walidacją OnOrbit jest pomijana (inaczej 422 całej szansy).
+	 *
+	 * @param list<array<string, mixed>> $fields
+	 * @param array<string, mixed> $content
+	 * @param array<string, mixed> $current
+	 * @return array<string, string>
+	 */
+	public static function contactValues(array $fields, array $content, array $current): array
+	{
+		$lead = (array) ($content['lead'] ?? []);
+		$email = is_string($lead['lead_email'] ?? null) ? trim($lead['lead_email']) : '';
+		$wanted = [
+			'decision_maker_phone' => self::phoneValue($lead['decision_maker_phone'] ?? null),
+			'contact_number' => self::phoneValue($lead['contact_number'] ?? null),
+			'lead_email' => $email !== '' && mb_strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
+			'website' => is_string($content['website'] ?? null) && mb_strlen($content['website']) <= 2000 ? $content['website'] : null,
+		];
+		$free = [];
+
+		foreach ($fields as $f) {
+			$id = (string) ($f['id'] ?? '');
+
+			if ($id === '' || ! empty($f['restricted']) || (is_array($f['options'] ?? null) && isset($f['options']['sales_key']))) {
+				continue;
+			}
+
+			$free[$id] = ['name' => mb_strtolower(trim((string) ($f['name'] ?? ''))), 'type' => (string) ($f['type'] ?? '')];
+		}
+
+		$picked = [];
+
+		foreach (self::CONTACT_FIELDS as $key => [$names, $types]) {
+			foreach ($free as $id => $f) {
+				if (! isset($picked[$id]) && ! in_array($key, $picked, true) && in_array($f['name'], $names, true) && in_array($f['type'], $types, true)) {
+					$picked[$id] = $key;
+				}
+			}
+		}
+
+		foreach (['contact_number' => 'phone', 'lead_email' => 'email', 'website' => 'url'] as $key => $type) {
+			// Pole „LinkedIn” / „Telefon decydenta” itp. nie jest polem firmy — tylko nazwy neutralne.
+			$ofType = array_keys(array_filter($free, fn ($f) => $f['type'] === $type && ! preg_match('/linkedin|facebook|instagram|decyd|decision|prywat/u', $f['name'])));
+
+			if (! in_array($key, $picked, true) && count($ofType) === 1 && ! isset($picked[$ofType[0]])) {
+				$picked[$ofType[0]] = $key;
+			}
+		}
+
+		$out = [];
+
+		foreach ($picked as $id => $key) {
+			$existing = $current[$id] ?? null;
+
+			if ($wanted[$key] !== null && ($existing === null || $existing === '' || $existing === [])) {
+				$out[(string) $id] = $wanted[$key];
+			}
+		}
+
 		return $out;
+	}
+
+	private static function phoneValue(mixed $phone): ?string
+	{
+		$phone = is_string($phone) ? trim($phone) : '';
+
+		return preg_match('/^\+?[0-9 ()\-.\/]{3,40}$/', $phone) && preg_match_all('/\d/', $phone) >= 3 ? $phone : null;
 	}
 
 	/**
