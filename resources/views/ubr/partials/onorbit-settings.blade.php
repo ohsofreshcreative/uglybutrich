@@ -78,10 +78,10 @@
 								<template x-if="status.can_manage">
 									<select class="ubr-input" x-model="assign[m.user_id]" :aria-label="'Folder w OnOrbit dla: ' + m.name">
 										<option value="">— bez folderu (bez eksportu) —</option>
-										<template x-for="f in status.folder_options" :key="f.id"><option :value="String(f.id)" x-text="f.label + (f.cold_mail ? '' : ' (bez listy Cold mail)')"></option></template>
+										<template x-for="f in status.folder_options" :key="f.id"><option :value="String(f.id)" x-text="f.label + (f.cold_mail ? '' : ' (bez listy Cold mail)')" :selected="String(f.id) === assign[m.user_id]"></option></template>
 									</select>
 								</template>
-								<span class="text-[12px]" :class="m.folder ? 'text-ink' : 'text-ink-muted'" x-text="(m.folder ? (status.can_manage ? '' : 'Folder: ' + m.folder + ' · ') : (status.can_manage ? '' : 'Brak folderu · ')) + 'Właściciel w OnOrbit: ' + (m.onorbit_user_name || 'nie znaleziono po e-mailu')"></span>
+								<span class="text-[12px]" :class="m.folder ? 'text-ink' : 'text-ink-muted'" x-text="(m.folder ? 'Zapisany folder: ' + m.folder : 'Brak zapisanego folderu') + ' · Właściciel w OnOrbit: ' + (m.onorbit_user_name || 'nie znaleziono po e-mailu')"></span>
 							</div>
 						</template>
 					</div>
@@ -118,11 +118,11 @@
 										<span class="font-semibold" x-text="r.label"></span>
 										<select class="ubr-input" x-model="r.pipeline_status" :aria-label="'Status Pipeline dla: ' + r.label">
 											<option value="">— bez zmiany statusu —</option>
-											<template x-for="p in stageSync.pipeline_statuses" :key="p.key"><option :value="p.key" x-text="p.label"></option></template>
+											<template x-for="p in stageSync.pipeline_statuses" :key="p.key"><option :value="p.key" x-text="p.label" :selected="p.key === r.pipeline_status"></option></template>
 										</select>
 										<select class="ubr-input" x-model="r.campaign_id" :aria-label="'Szkic sekwencji dla: ' + r.label">
 											<option value="">— bez szkicu sekwencji —</option>
-											<template x-for="c in stageSync.campaigns" :key="c.id"><option :value="String(c.id)" x-text="'Szkic: ' + c.name"></option></template>
+											<template x-for="c in stageSync.campaigns" :key="c.id"><option :value="String(c.id)" x-text="'Szkic: ' + c.name" :selected="String(c.id) === r.campaign_id"></option></template>
 										</select>
 									</div>
 								</template>
