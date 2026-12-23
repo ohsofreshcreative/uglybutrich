@@ -19,7 +19,9 @@ export function automationMessage(res) {
   if (auto.research) {
     parts.push(auto.research.queued ? 'szukamy decydenta w tle' : ({ fresh: 'decydent z zapisanej analizy', blocked: 'bez analizy kontaktów (zakaz kontaktu / firma zablokowana)', in_progress: 'analiza decydenta już trwa' }[auto.research.reason] || 'analiza decydenta: ' + (auto.research.message || 'pominięta')));
   }
-  if (auto.clickup) {
+  if (auto.clickup && auto.clickup.integration === 'onorbit') {
+    parts.push({ queued: 'szansa w OnOrbit w przygotowaniu', linked: 'szansa w OnOrbit zostanie zaktualizowana', in_progress: 'synchronizacja OnOrbit trwa', needs_config: 'OnOrbit wymaga konfiguracji', disabled: 'bez OnOrbit', limit: 'limit dzienny OnOrbit', error: 'błąd OnOrbit (spróbuj z karty firmy)' }[auto.clickup.status] || auto.clickup.message);
+  } else if (auto.clickup) {
     parts.push({ queued: 'zadanie ClickUp w przygotowaniu', linked: 'zadanie ClickUp zostanie zaktualizowane', in_progress: 'synchronizacja ClickUp trwa', needs_config: 'ClickUp wymaga konfiguracji', disabled: 'bez ClickUp', limit: 'limit dzienny ClickUp', error: 'błąd ClickUp (spróbuj z karty firmy)' }[auto.clickup.status] || auto.clickup.message);
   }
   return parts.join(' · ');

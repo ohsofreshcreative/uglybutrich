@@ -928,7 +928,7 @@ document.addEventListener('alpine:init', () => {
     exportBusy: false,
 
     get canExport() {
-      return can('clickup.export');
+      return can(window.UBR?.crm === 'onorbit' ? 'onorbit.export' : 'clickup.export');
     },
     get allSelected() {
       const ids = this.list.items.map((c) => c.id);

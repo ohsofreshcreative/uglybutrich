@@ -163,8 +163,12 @@
 		</section>
 
 		{{-- Integracje → Decision Maker Finder (źródła, limity) --}}
-		{{-- Integracje → ClickUp --}}
-		@include('ubr.partials.clickup-settings')
+		{{-- Integracje → OnOrbit (zastępuje ClickUp, gdy jest skonfigurowany; dane ClickUp zostają w bazie) albo ClickUp --}}
+		@if (\App\Ubr\Services\OnOrbitConnectionService::enabled())
+			@include('ubr.partials.onorbit-settings')
+		@else
+			@include('ubr.partials.clickup-settings')
+		@endif
 
 		<section class="ubr-card p-5 space-y-3" x-show="contactsEnv">
 			<div>

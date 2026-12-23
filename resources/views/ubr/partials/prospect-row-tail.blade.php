@@ -1,10 +1,10 @@
-{{-- Prospects: eksport do ClickUp i archiwizacja (z potwierdzeniem) — pod szybkimi akcjami Cold Calling. --}}
+{{-- Prospects: eksport do ClickUp / OnOrbit i archiwizacja (z potwierdzeniem) — pod szybkimi akcjami Cold Calling. --}}
 <div class="mt-1 flex flex-wrap items-center gap-1 {{ ! empty($compact) ? 'justify-start' : 'justify-end' }}">
 	<template x-if="{{ $var }}.pipeline?.clickup_task_url">
-		<a :href="$store.ubr.safeHref({{ $var }}.pipeline.clickup_task_url)" target="_blank" rel="noopener" class="inline-flex items-center gap-1 ubr-badge-confirmed hover:underline text-[11px]">ClickUp @include('ubr.partials.icon', ['name' => 'external', 'class' => 'size-3'])</a>
+		<a :href="$store.ubr.safeHref({{ $var }}.pipeline.clickup_task_url)" target="_blank" rel="noopener" class="inline-flex items-center gap-1 ubr-badge-confirmed hover:underline text-[11px]"><span x-text="$store.ubr.crmName()"></span> @include('ubr.partials.icon', ['name' => 'external', 'class' => 'size-3'])</a>
 	</template>
 	<template x-if="!{{ $var }}.pipeline?.clickup_task_url">
-		<button type="button" class="ubr-btn-ghost ubr-btn-sm !h-7 !px-2 text-[11px]" x-show="canExport && !{{ $var }}.pipeline?.archived" @click="$store.ubr.exportClickup({{ $var }}.id)" :aria-label="'Eksportuj „' + {{ $var }}.name + '” do ClickUp'">ClickUp</button>
+		<button type="button" class="ubr-btn-ghost ubr-btn-sm !h-7 !px-2 text-[11px]" x-show="canExport && !{{ $var }}.pipeline?.archived" @click="$store.ubr.exportClickup({{ $var }}.id)" :aria-label="'Eksportuj „' + {{ $var }}.name + '” do ' + $store.ubr.crmName()" x-text="$store.ubr.crmName()"></button>
 	</template>
 	<template x-if="{{ $var }}.pipeline?.archived">
 		<button type="button" class="ubr-btn-ghost ubr-btn-sm !h-7 !px-2 text-[11px]" @click="restore({{ $var }})">Przywróć</button>

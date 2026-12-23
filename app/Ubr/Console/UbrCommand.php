@@ -288,6 +288,8 @@ class UbrCommand
 			'decydenci' => fn () => app(\App\Ubr\Services\ContactResearchRunner::class)->tick(false),
 			'ClickUp' => fn () => app(\App\Ubr\Services\ClickUpRunner::class)->tick(false),
 			'statusy ClickUp' => fn () => app(\App\Ubr\Services\ClickUpStatusSyncService::class)->tick(),
+			'OnOrbit' => fn () => app(\App\Ubr\Services\OnOrbitRunner::class)->tick(false),
+			'etapy OnOrbit' => fn () => app(\App\Ubr\Services\OnOrbitStageSyncService::class)->tick(),
 			'Lead Intelligence' => fn () => app(\App\Ubr\Services\LeadIntelligenceRunner::class)->tick(\App\Ubr\Services\LeadIntelligenceRunner::BATCH, false),
 			'telefony (Apollo)' => fn () => app(\App\Ubr\Services\ApolloPhoneRunner::class)->tick(false),
 			'wiek stron' => fn () => app(\App\Ubr\Services\WebsiteAgeRunner::class)->tick(20, false),

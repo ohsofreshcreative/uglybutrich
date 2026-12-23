@@ -39,7 +39,7 @@
 				<tbody>
 					<template x-if="loading && !items.length"><tr><td colspan="5"><div class="ubr-skeleton h-10"></div></td></tr></template>
 					<template x-if="!loading && !visible.length">
-						<tr><td colspan="5" class="text-center text-ink-muted py-8" x-text="items.length ? 'Brak leadów w tej grupie.' : 'Brak leadów w Mailing. Trafiają tu po zmianie statusu w ClickUp (np. „Cold mail”) albo po przeniesieniu w karcie firmy.'"></td></tr>
+						<tr><td colspan="5" class="text-center text-ink-muted py-8" x-text="items.length ? 'Brak leadów w tej grupie.' : 'Brak leadów w Mailing. Trafiają tu po zmianie w ' + $store.ubr.crmName() + ' (np. „Cold mail”) albo po przeniesieniu w karcie firmy.'"></td></tr>
 					</template>
 					<template x-for="card in visible" :key="card.prospect_id">
 						<tr :data-row-prospect="card.prospect_id">

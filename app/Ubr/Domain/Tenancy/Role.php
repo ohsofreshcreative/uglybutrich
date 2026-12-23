@@ -34,6 +34,8 @@ enum Role: string
 		'clickup.connect' => ['owner', 'admin', 'member'],
 		'clickup.export' => ['owner', 'admin', 'member'],
 		'clickup.rules' => ['owner', 'admin'],
+		'onorbit.connect' => ['owner', 'admin', 'member'],
+		'onorbit.export' => ['owner', 'admin', 'member'],
 		'prospects.view' => ['owner', 'admin', 'member'],
 		'prospects.manage' => ['owner', 'admin', 'member'],
 		// Świadome przekazanie firmy przypisanej do INNEGO pracownika (przejęcie wolnej firmy = prospects.manage).

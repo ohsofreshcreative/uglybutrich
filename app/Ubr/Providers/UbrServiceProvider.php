@@ -66,6 +66,7 @@ class UbrServiceProvider extends ServiceProvider
 		add_action(\App\Ubr\Services\WebsiteAnalysisRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(\App\Ubr\Services\WebsiteAnalysisRunner::class)->tick()));
 		add_action(\App\Ubr\Services\ContactResearchRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(\App\Ubr\Services\ContactResearchRunner::class)->tick()));
 		add_action(\App\Ubr\Services\ClickUpRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpRunner::class)->tick()));
+		add_action(\App\Ubr\Services\OnOrbitRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(\App\Ubr\Services\OnOrbitRunner::class)->tick()));
 		add_action(\App\Ubr\Services\LeadIntelligenceRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(\App\Ubr\Services\LeadIntelligenceRunner::class)->tick()));
 		add_action(\App\Ubr\Services\ApolloPhoneRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(\App\Ubr\Services\ApolloPhoneRunner::class)->tick()));
 		// Zmiana danych firmy → ocena Lead Intelligence do przeliczenia (tylko zapisane dane; worker w tle).
@@ -78,7 +79,8 @@ class UbrServiceProvider extends ServiceProvider
 		// Action Center: zmiana danych firmy → nowe klucze cache liczników (organizacja albo wszystkie, gdy dane są wspólne).
 		add_action('ubr/company/changed', fn ($companyId, $reason = '', $organizationId = null) => $this->safely(fn () => $organizationId ? \App\Ubr\Services\ActionCenterService::bumpOrganization((int) $organizationId) : \App\Ubr\Services\ActionCenterService::bumpGlobal()), 30, 3);
 		// Zdarzenia firm (dodanie do Prospects, weryfikacja, analiza, kontakty, zmiana statusu) → reguły ClickUp (tylko kolejka).
-		add_action('ubr/company/changed', fn ($companyId, $reason = '', $organizationId = null) => $this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpRuleService::class)->trigger((int) $companyId, (string) $reason, $organizationId ? (int) $organizationId : null)), 10, 3);
+		// Gdy włączony jest OnOrbit (zastępuje ClickUp), reguły ClickUp nie są uruchamiane — dane ClickUp zostają.
+		add_action('ubr/company/changed', fn ($companyId, $reason = '', $organizationId = null) => \App\Ubr\Services\OnOrbitConnectionService::enabled() ? null : $this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpRuleService::class)->trigger((int) $companyId, (string) $reason, $organizationId ? (int) $organizationId : null)), 10, 3);
 		add_action('wp_ajax_ubr_screenshot', fn () => $this->app->make(\App\Ubr\Http\ScreenshotEndpoint::class)->handle());
 		add_action(VerificationRunner::CRON_HOOK, fn () => $this->safely(fn () => $this->app->make(VerificationRunner::class)->tick()));
 		// Prompt 10.5 — sekwencje e-mail: zapasowe WP-Cron (główny tryb: cron serwera wp ubr queue-work --all) i rezygnacja odbiorcy.
@@ -94,7 +96,9 @@ class UbrServiceProvider extends ServiceProvider
 		// Prompt 10.4.3 — ETAP 2 ClickUp: po analizie decydenta aktualizacja tego samego zadania (przejęte firmy).
 		add_action('ubr/company/changed', function ($companyId, $reason = '') {
 			if ($reason === 'contacts_done') {
-				$this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpExportService::class)->queueClaimUpdate((int) $companyId));
+				$this->safely(fn () => \App\Ubr\Services\OnOrbitConnectionService::enabled()
+					? $this->app->make(\App\Ubr\Services\OnOrbitExportService::class)->queueUpdate((int) $companyId)
+					: $this->app->make(\App\Ubr\Services\ClickUpExportService::class)->queueClaimUpdate((int) $companyId));
 			}
 		}, 45, 2);
 		add_action('wp_ajax_nopriv_' . AsyncWorker::PING_ACTION, fn () => $this->app->make(WorkerEndpoint::class)->ping());
@@ -116,7 +120,13 @@ class UbrServiceProvider extends ServiceProvider
 			// Kolejka operacji ClickUp: wznowienie zaległych.
 			$this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpRunner::class)->kick());
 			// Statusy zadań ClickUp → Prospects (co ~5 min, tylko organizacje z włączoną synchronizacją).
-			$this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpStatusSyncService::class)->kick());
+			// Wyłączone, gdy OnOrbit zastępuje ClickUp (UBR_ONORBIT_URL) — ustawienia ClickUp zostają w bazie.
+			if (! \App\Ubr\Services\OnOrbitConnectionService::enabled()) {
+				$this->safely(fn () => $this->app->make(\App\Ubr\Services\ClickUpStatusSyncService::class)->kick());
+			}
+			// Kolejka OnOrbit + etapy szans OnOrbit → Pipeline (co ~5 min, tylko organizacje z włączoną synchronizacją).
+			$this->safely(fn () => $this->app->make(\App\Ubr\Services\OnOrbitRunner::class)->kick());
+			$this->safely(fn () => $this->app->make(\App\Ubr\Services\OnOrbitStageSyncService::class)->kick());
 			// Lead Intelligence: przeliczenie zaległych ocen.
 			$this->safely(fn () => $this->app->make(\App\Ubr\Services\LeadIntelligenceRunner::class)->kick());
 			// Odblokowane telefony (Apollo): odbiór wyników zatwierdzonych zleceń (bez nowych zapytań płatnych).

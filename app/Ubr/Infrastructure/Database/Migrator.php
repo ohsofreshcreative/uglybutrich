@@ -17,6 +17,7 @@ use App\Ubr\Infrastructure\Database\Migrations\M012ApolloContactMatching;
 use App\Ubr\Infrastructure\Database\Migrations\M013PageCache;
 use App\Ubr\Infrastructure\Database\Migrations\M014ClaimAgeClickUp;
 use App\Ubr\Infrastructure\Database\Migrations\M015Sequences;
+use App\Ubr\Infrastructure\Database\Migrations\M016OnOrbit;
 use App\Ubr\Infrastructure\Database\Migrations\Migration;
 use Throwable;
 
@@ -58,6 +59,7 @@ class Migrator
 			new M013PageCache(),
 			new M014ClaimAgeClickUp(),
 			new M015Sequences(),
+			new M016OnOrbit(),
 		];
 	}
 

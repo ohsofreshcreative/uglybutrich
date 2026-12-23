@@ -168,10 +168,10 @@
 			</div>
 		</div>
 
-		{{-- Akcje zbiorcze: eksport do ClickUp (w tle, maks. 20 naraz) --}}
+		{{-- Akcje zbiorcze: eksport do ClickUp / OnOrbit (w tle, maks. 20 naraz) --}}
 		<div class="ubr-card px-4 py-3 flex flex-wrap items-center gap-3" x-show="selected.length" x-cloak>
 			<span class="text-[13px] font-semibold">Zaznaczono: <span x-text="selected.length"></span></span>
-			<button type="button" class="ubr-btn-primary ubr-btn-sm" x-show="canExport" @click="exportSelected()" :disabled="exportBusy || selected.length > 20">Eksportuj do ClickUp</button>
+			<button type="button" class="ubr-btn-primary ubr-btn-sm" x-show="canExport" @click="exportSelected()" :disabled="exportBusy || selected.length > 20" x-text="'Eksportuj do ' + $store.ubr.crmName()"></button>
 			<button type="button" class="ubr-btn-ghost ubr-btn-sm" x-show="$store.ubr.can('analysis.run')" @click="$store.ubr.analyze(selected); selected = []">Analizuj strony</button>
 			<button type="button" class="ubr-btn-ghost ubr-btn-sm" x-show="$store.ubr.can('contacts.run')" @click="$store.ubr.findDecisionMakers(selected); selected = []">Znajdź decydentów</button>
 			<span class="text-[12px] text-gold-deep" x-show="selected.length > 20">Eksport zbiorczy: maks. 20 firm naraz.</span>

@@ -286,7 +286,10 @@ class PipelineRepository
 
 	public function countExported(int $organizationId): int
 	{
-		return (int) $this->db->value("SELECT COUNT(DISTINCT company_id) FROM {$this->t(Tables::CLICKUP_EXPORTS)} WHERE organization_id = %d AND export_status = 'success'", $organizationId);
+		// Aktywna integracja CRM: OnOrbit zastępuje ClickUp, gdy jest skonfigurowany.
+		$table = \App\Ubr\Services\OnOrbitConnectionService::enabled() ? Tables::ONORBIT_EXPORTS : Tables::CLICKUP_EXPORTS;
+
+		return (int) $this->db->value("SELECT COUNT(DISTINCT company_id) FROM {$this->t($table)} WHERE organization_id = %d AND export_status = 'success'", $organizationId);
 	}
 
 	private function boardFrom(int $organizationId): string

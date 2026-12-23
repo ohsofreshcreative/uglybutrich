@@ -381,7 +381,7 @@
 				<section class="ubr-card p-5 xl:col-span-7 min-w-0" x-show="data" aria-labelledby="ubr-cov-title">
 					<header class="flex flex-wrap items-end justify-between gap-2 mb-3">
 						<h2 id="ubr-cov-title" class="font-extrabold">Prospecting Coverage</h2>
-						<span class="text-[12px] text-ink-muted" x-text="data?.coverage.exported ? data.coverage.exported + ' firm wyeksportowanych do ClickUp' : ''"></span>
+						<span class="text-[12px] text-ink-muted" x-text="data?.coverage.exported ? data.coverage.exported + ' firm wyeksportowanych do ' + $store.ubr.crmName() : ''"></span>
 					</header>
 					<dl class="grid gap-x-4 gap-y-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
 						<template x-for="c in (data?.coverage.items || [])" :key="c.key">

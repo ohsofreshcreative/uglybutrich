@@ -3,9 +3,9 @@
 	Statusy z istniejących danych (etap analizy, Top 1, powiązania telefonów, eksport ClickUp). Odczyt niczego nie uruchamia;
 	„Ponów wyszukiwanie decydenta” — zabezpieczone przed wielokrotnym uruchomieniem (serwer).
 --}}
-<section class="rounded-xl border border-line p-4 space-y-3" x-show="c.prospect_id" data-claim-panel aria-label="Przejęta firma — decydent i ClickUp">
+<section class="rounded-xl border border-line p-4 space-y-3" x-show="c.prospect_id" data-claim-panel :aria-label="'Przejęta firma — decydent i ' + $store.ubr.crmName()">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h3 class="font-extrabold text-[14px]">Decydent i ClickUp</h3>
+		<h3 class="font-extrabold text-[14px]" x-text="'Decydent i ' + $store.ubr.crmName()"></h3>
 		<template x-if="$store.ubr.drawer.claim?.research">
 			<span :class="$store.ubr.stageBadge($store.ubr.claimTone($store.ubr.drawer.claim.research.key))" data-claim-status :data-claim-key="$store.ubr.drawer.claim.research.key" x-text="$store.ubr.drawer.claim.research.label"></span>
 		</template>
@@ -73,9 +73,9 @@
 
 	<template x-if="$store.ubr.drawer.claim?.clickup">
 		<div class="pt-3 border-t border-line flex flex-wrap items-center gap-2 text-[13px]" data-claim-clickup x-data="{ get k() { return $store.ubr.drawer.claim.clickup } }">
-			<span class="font-semibold">ClickUp:</span>
+			<span class="font-semibold" x-text="$store.ubr.crmName() + ':'"></span>
 			<span :class="$store.ubr.stageBadge($store.ubr.clickupTone(k.key))" :data-clickup-key="k.key" x-text="k.label"></span>
-			<a x-show="k.task_url" :href="k.task_url" target="_blank" rel="noopener noreferrer" class="underline text-[12px]">Otwórz zadanie</a>
+			<a x-show="k.task_url" :href="k.task_url" target="_blank" rel="noopener noreferrer" class="underline text-[12px]" x-text="k.integration === 'onorbit' ? 'Otwórz szansę' : 'Otwórz zadanie'"></a>
 			<span x-show="k.message" class="text-[12px] text-ink-muted w-full" x-text="k.message"></span>
 			<template x-for="(cf, i) in (k.conflicts || [])" :key="i">
 				<span class="text-[11px] text-gold-deep w-full" x-text="'Konflikt: pole ' + cf.field + ' zmienione ręcznie w ClickUp — nie nadpisano.'"></span>

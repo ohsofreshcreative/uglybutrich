@@ -50,8 +50,14 @@ export const localInput = (date = new Date()) => {
 /* ======================================================================================
  * Metody sklepu $store.ubr (szuflada firmy: zakładka „Sprzedaż” + ClickUp, eksport zbiorczy).
  * ==================================================================================== */
+/** Integracja CRM w UI: OnOrbit zastępuje ClickUp, gdy jest skonfigurowany na serwerze (UBR.crm). */
+export const crm = () => (window.UBR?.crm === 'onorbit' ? 'onorbit' : 'clickup');
+export const crmName = () => (crm() === 'onorbit' ? 'OnOrbit' : 'ClickUp');
+
 export const salesStore = () => ({
   clickupBatch: null,
+
+  crmName,
 
   priorityBadge: (v) => PRIORITY_BADGE[v] || 'ubr-badge-unavailable',
   exportBadge: (v) => EXPORT_BADGE[v] || 'ubr-badge-unavailable',
@@ -82,7 +88,8 @@ export const salesStore = () => ({
     const id = this.drawer.company?.id;
     if (!id) return;
     try {
-      const data = await api(`/companies/${id}/clickup`);
+      // drawer.clickup = dane aktywnej integracji CRM (ClickUp albo OnOrbit — różne pola, osobne sekcje widoku).
+      const data = await api(`/companies/${id}/${crm()}`);
       if (this.drawer.company?.id !== id) return;
       this.drawer.clickup = data;
       clearTimeout(this._clickupTimer);
@@ -140,13 +147,13 @@ export const salesStore = () => ({
     return this.salesCall(() => api(`/prospects/${pid}/archive`, { method: 'POST', body: { restore } }), restore ? 'Przywrócono do Prospects.' : 'Zarchiwizowano.');
   },
 
-  /** Eksport do ClickUp — zawsze w tle; zbiorczy z paskiem postępu. mode: create | update | new */
+  /** Eksport do ClickUp / OnOrbit (UBR.crm) — zawsze w tle; zbiorczy z paskiem postępu. mode: create | update | new (tylko ClickUp) */
   async exportClickup(companyIds, mode = 'create') {
     const ids = [].concat(companyIds);
     try {
-      const res = await api('/clickup/exports', { method: 'POST', body: { company_ids: ids, mode } });
+      const res = await api(`/${crm()}/exports`, { method: 'POST', body: { company_ids: ids, mode } });
       const dup = res.skipped.find((s) => s.reason === 'already_exported');
-      this.toast(ids.length === 1 && dup ? 'Already exported — zadanie już istnieje w ClickUp.' : res.message, res.queued.length || dup ? 'info' : 'error');
+      this.toast(ids.length === 1 && dup ? `Already exported — firma jest już w ${crmName()}.` : res.message, res.queued.length || dup ? 'info' : 'error');
       if (res.batch_id) this.watchBatch(res.batch_id, res.queued.length);
       if (this.drawer.open && this.drawer.company && ids.includes(this.drawer.company.id)) this.loadClickup();
       window.dispatchEvent(new CustomEvent('ubr:clickup-changed', { detail: { companyIds: ids } }));
@@ -163,7 +170,7 @@ export const salesStore = () => ({
       await new Promise((r) => setTimeout(r, 3000));
       if (this.clickupBatch?.id !== batchId) return;
       try {
-        const b = await api(`/clickup/batches/${batchId}`);
+        const b = await api(`/${crm()}/batches/${batchId}`);
         this.clickupBatch = { id: batchId, total: b.total, counts: b.counts, done: b.done };
         if (b.done) {
           window.dispatchEvent(new CustomEvent('ubr:clickup-changed', { detail: {} }));
@@ -325,6 +332,102 @@ export function registerPipeline(Alpine) {
       } finally {
         this.busy = false;
       }
+    },
+  }));
+
+  /* -------------------------- Settings → Integrations → OnOrbit -------------------------- */
+  // Token API wklejany przez użytkownika — wysyłany raz do serwera (szyfrowany tam), nigdy nie wraca do przeglądarki.
+  Alpine.data('ubrOnOrbit', () => ({
+    status: null,
+    stageSync: null,
+    stageRules: [],
+    recent: [],
+    loading: true,
+    busy: false,
+    token: '',
+    testResult: null,
+    confirmDisconnect: false,
+
+    get canConnect() {
+      return can('onorbit.connect');
+    },
+
+    async init() {
+      await this.load();
+      if (window.location.hash === '#onorbit') this.$nextTick(() => this.$el.scrollIntoView({ block: 'start' }));
+    },
+
+    async load() {
+      if (!this.canConnect) {
+        this.loading = false;
+        return;
+      }
+      try {
+        const [status, stageSync] = await Promise.all([api('/onorbit/status'), api('/onorbit/stage-sync')]);
+        this.status = status;
+        this.setStageSync(stageSync);
+        if (status.connected && can('onorbit.export')) this.recent = (await api('/onorbit/exports/recent')).items;
+      } catch (e) {
+        this.$store.ubr.error(e);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    setStageSync(data) {
+      this.stageSync = data;
+      this.stageRules = (data?.rules || []).map((r) => ({ ...r, pipeline_status: r.pipeline_status || '', campaign_id: r.campaign_id ? String(r.campaign_id) : '' }));
+    },
+
+    async run(fn, success) {
+      this.busy = true;
+      try {
+        const r = await fn();
+        if (success) this.$store.ubr.toast(success);
+        return r;
+      } catch (e) {
+        this.$store.ubr.error(e);
+        return null;
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async connect() {
+      const token = this.token.trim();
+      this.token = '';
+      if (!token) return;
+      const r = await this.run(() => api('/onorbit/connect', { method: 'POST', body: { token } }), 'Połączono konto OnOrbit.');
+      if (r) {
+        this.status = r;
+        this.testResult = null;
+        this.load();
+      }
+    },
+    async test() {
+      this.testResult = await this.run(() => api('/onorbit/test', { method: 'POST' }));
+      await this.load();
+    },
+    async disconnect() {
+      const r = await this.run(() => api('/onorbit/disconnect', { method: 'POST' }), 'Rozłączono konto OnOrbit. Zaplanowane eksporty tym połączeniem zostały anulowane.');
+      if (r) {
+        this.status = r;
+        this.confirmDisconnect = false;
+        this.recent = [];
+      }
+    },
+    async saveClaimSync(body) {
+      const r = await this.run(() => api('/onorbit/claim-sync', { method: 'POST', body }), 'Zapisano.');
+      if (r && this.status) this.status.claim_sync = r;
+    },
+    async saveStageSync(extra = {}) {
+      const rules = this.stageRules.map((r) => ({ trigger: r.trigger, pipeline_status: r.pipeline_status, campaign_id: r.campaign_id ? Number(r.campaign_id) : null }));
+      const r = await this.run(() => api('/onorbit/stage-sync', { method: 'POST', body: { rules, ...extra } }), 'Zapisano synchronizację etapów.');
+      if (r) this.setStageSync(r);
+    },
+    async runStageSync() {
+      const r = await this.run(() => api('/onorbit/stage-sync/run', { method: 'POST' }));
+      if (r) this.$store.ubr.toast(r.message);
     },
   }));
 

@@ -76,6 +76,12 @@ final class Tables
 
 	public const SEQ_SUPPRESSIONS = 'ubr_seq_suppressions';
 
+	public const ONORBIT_CONNECTIONS = 'ubr_onorbit_connections';
+
+	public const ONORBIT_EXPORTS = 'ubr_onorbit_exports';
+
+	public const ONORBIT_JOBS = 'ubr_onorbit_jobs';
+
 	public static function name(string $table): string
 	{
 		global $wpdb;
@@ -137,6 +143,9 @@ final class Tables
 			self::SEQ_MESSAGES,
 			self::SEQ_MAILBOXES,
 			self::SEQ_SUPPRESSIONS,
+			self::ONORBIT_CONNECTIONS,
+			self::ONORBIT_EXPORTS,
+			self::ONORBIT_JOBS,
 		];
 	}
 }

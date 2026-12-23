@@ -140,6 +140,8 @@ class AppPages
 				'canCreateOrganization' => $this->organizations->canCreate($user->ID),
 				// Tylko do ukrywania przycisków w UI — każde uprawnienie i tak sprawdza serwer.
 				'abilities' => $ctx ? $ctx->role->abilities() : [],
+				// OnOrbit zastępuje ClickUp w UI, gdy jest skonfigurowany (UBR_ONORBIT_URL).
+				'crm' => \App\Ubr\Services\OnOrbitConnectionService::enabled() ? 'onorbit' : 'clickup',
 			],
 		];
 

@@ -111,6 +111,11 @@ class WorkerEndpoint
 				app(\App\Ubr\Services\Sequences\SequenceRunner::class)->tick();
 			} elseif ($job === 'clickup_status') {
 				app(\App\Ubr\Services\ClickUpStatusSyncService::class)->tick();
+
+			} elseif ($job === 'onorbit') {
+				app(\App\Ubr\Services\OnOrbitRunner::class)->tick();
+			} elseif ($job === 'onorbit_stage') {
+				app(\App\Ubr\Services\OnOrbitStageSyncService::class)->tick();
 			}
 		} catch (\Throwable $e) {
 			error_log('[ubr] Job worker "' . $job . '" failed: ' . $e->getMessage());

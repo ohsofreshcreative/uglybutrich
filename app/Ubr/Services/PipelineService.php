@@ -620,6 +620,8 @@ class PipelineService
 			'followup_open', 'followup_updated' => 'Zmieniono działanie',
 			'clickup_export' => 'Eksport do ClickUp: ' . ($e['new_value'] ?? ''),
 			'clickup_status' => 'Status w ClickUp: ' . ($e['old_value'] ?: '—') . ' → ' . ($e['new_value'] ?? ''),
+			'onorbit_export' => 'Eksport do OnOrbit: ' . ($e['new_value'] ?? ''),
+			'onorbit_stage' => 'Etap w OnOrbit: ' . ($e['old_value'] ?: '—') . ' → ' . ($e['new_value'] ?? ''),
 			default => $e['type'],
 		};
 

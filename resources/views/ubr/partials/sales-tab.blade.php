@@ -185,7 +185,7 @@
 
 			{{-- Notatki (prywatne dla organizacji; nigdy nie trafiają do ClickUp) --}}
 			<section class="space-y-3">
-				<h3 class="font-extrabold text-[14px]">Notatki <span class="text-[11px] font-semibold text-ink-muted">prywatne dla organizacji · nie są eksportowane do ClickUp</span></h3>
+				<h3 class="font-extrabold text-[14px]">Notatki <span class="text-[11px] font-semibold text-ink-muted">prywatne dla organizacji · nie są eksportowane do CRM</span></h3>
 				<form class="flex gap-2" x-show="s.can_manage && !p.archived_at" @submit.prevent="if (await $store.ubr.addNote(note)) note = ''">
 					<textarea class="ubr-input flex-1 min-h-[60px]" maxlength="5000" placeholder="Dodaj notatkę…" x-model="note" required aria-label="Nowa notatka"></textarea>
 					<button class="ubr-btn-primary self-end" :disabled="$store.ubr.drawer.saving || !note.trim()">Dodaj</button>
@@ -214,7 +214,10 @@
 				</template>
 			</section>
 
-			{{-- ClickUp --}}
+			{{-- ClickUp albo OnOrbit (OnOrbit zastępuje ClickUp, gdy jest skonfigurowany) --}}
+			@if (\App\Ubr\Services\OnOrbitConnectionService::enabled())
+				@include('ubr.partials.onorbit-sales')
+			@else
 			<section class="rounded-xl border border-line p-4 space-y-3">
 				<div class="flex items-center gap-2">
 					<h3 class="font-extrabold text-[14px] flex-1">ClickUp</h3>
@@ -305,6 +308,7 @@
 					</div>
 				</template>
 			</section>
+			@endif
 
 			{{-- Historia zmian --}}
 			<details class="rounded-xl border border-line p-4">

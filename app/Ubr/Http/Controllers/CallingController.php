@@ -127,7 +127,7 @@ class CallingController
 
 		return [
 			'research' => app(\App\Ubr\Services\ContactResearchService::class)->claimStatus($ctx, $id),
-			'clickup' => $ctx->can('pipeline.view') ? app(\App\Ubr\Services\ClickUpExportService::class)->claimStatus($ctx, $id) : null,
+			'clickup' => $ctx->can('pipeline.view') ? (\App\Ubr\Services\OnOrbitConnectionService::enabled() ? app(\App\Ubr\Services\OnOrbitExportService::class)->claimStatus($ctx, $id) + ['integration' => 'onorbit'] : app(\App\Ubr\Services\ClickUpExportService::class)->claimStatus($ctx, $id)) : null,
 		];
 	}
 

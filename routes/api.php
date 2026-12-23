@@ -11,6 +11,7 @@
 use App\Ubr\Http\Controllers\AnalysisController;
 use App\Ubr\Http\Controllers\CallingController;
 use App\Ubr\Http\Controllers\ClickUpController;
+use App\Ubr\Http\Controllers\OnOrbitController;
 use App\Ubr\Http\Controllers\CompanyController;
 use App\Ubr\Http\Controllers\ContactController;
 use App\Ubr\Http\Controllers\ActionCenterController;
@@ -133,6 +134,20 @@ return [
 	['POST', '/clickup/rules/(?P<id>\d+)/enable', [ClickUpController::class, 'enableRule'], 'clickup.rules'],
 	['POST', '/clickup/rules/(?P<id>\d+)/disable', [ClickUpController::class, 'disableRule'], 'clickup.export'],
 	['POST', '/clickup/rules/(?P<id>\d+)/backfill', [ClickUpController::class, 'backfillRule'], 'clickup.rules'],
+
+	// Integracja OnOrbit (Sales Pipeline) — token API per użytkownik, eksport tylko przez kolejkę.
+	['GET', '/onorbit/status', [OnOrbitController::class, 'status'], 'onorbit.connect'],
+	['POST', '/onorbit/connect', [OnOrbitController::class, 'connect'], 'onorbit.connect'],
+	['POST', '/onorbit/test', [OnOrbitController::class, 'test'], 'onorbit.connect'],
+	['POST', '/onorbit/disconnect', [OnOrbitController::class, 'disconnect'], 'onorbit.connect'],
+	['POST', '/onorbit/claim-sync', [OnOrbitController::class, 'saveClaimSync'], 'organization.update'],
+	['GET', '/onorbit/stage-sync', [OnOrbitController::class, 'stageSync'], 'onorbit.connect'],
+	['POST', '/onorbit/stage-sync', [OnOrbitController::class, 'saveStageSync'], 'organization.update'],
+	['POST', '/onorbit/stage-sync/run', [OnOrbitController::class, 'runStageSync'], 'organization.update'],
+	['POST', '/onorbit/exports', [OnOrbitController::class, 'export'], 'onorbit.export'],
+	['GET', '/onorbit/exports/recent', [OnOrbitController::class, 'recent'], 'onorbit.export'],
+	['GET', '/onorbit/batches/(?P<batch>[a-f0-9-]{36})', [OnOrbitController::class, 'batch'], 'onorbit.export'],
+	['GET', '/companies/(?P<id>\d+)/onorbit', [OnOrbitController::class, 'company'], 'pipeline.view'],
 
 	['GET', '/integrations/apollo', [IntegrationController::class, 'apollo'], 'integrations.view'],
 	['POST', '/integrations/apollo/limits', [IntegrationController::class, 'saveLimits'], 'integrations.manage'],

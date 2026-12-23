@@ -107,7 +107,10 @@ class OwnershipService
 			return $out;
 		}
 
-		$out['clickup'] = app(ClickUpExportService::class)->queueForClaim($ctx, $companyId, $prospectId);
+		// OnOrbit zastępuje ClickUp, gdy jest skonfigurowany (UBR_ONORBIT_URL) — wynik w tym samym kluczu dla UI.
+		$out['clickup'] = OnOrbitConnectionService::enabled()
+			? app(OnOrbitExportService::class)->queueForClaim($ctx, $companyId, $prospectId) + ['integration' => 'onorbit']
+			: app(ClickUpExportService::class)->queueForClaim($ctx, $companyId, $prospectId);
 
 		try {
 			$out['research'] = app(ContactResearchService::class)->requestForClaim($ctx, $companyId);

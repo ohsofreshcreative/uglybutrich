@@ -211,7 +211,17 @@ Reguły bezpieczeństwa (obowiązkowe):
   * Testy: `tests/sequences-p105.php` (mock transportu + lokalny serwer `tests/tools/fake_smtp.py` na 127.0.0.1), `tests/js/sequences.test.mjs`.
     Testy PHP uruchamiaj przy ZATRZYMANYM serwerze deweloperskim (pętla zwrotna innego procesu zakłóca kolejki).
   * Stałe (opcjonalne): `UBR_SEQUENCES_SENDING`, `UBR_MAIL_TEST_MAILBOXES`.
-    Następna migracja: M016 (wdrożone M001–M015).
+    Następna migracja: M017 (wdrożone M001–M016).
+- OnOrbit (ARCHITECTURE §25, `app/Ubr/Infrastructure/OnOrbit`, `OnOrbit*Service`, `OnOrbitRunner`): ZASTĘPUJE ClickUp, gdy jest skonfigurowany
+  (`UBR_ONORBIT_URL` w wp-config; `OnOrbitConnectionService::enabled()`) — wtedy UI, reguły, synchronizacja statusów i automatyzacja przejęcia
+  ClickUp są wyłączone, dane ClickUp zostają w bazie. Połączenie = token API OnOrbit wklejony przez użytkownika (zakresy tasks:read,
+  tasks:write, lists:read, sales:read), szyfrowany `SecretBox`, nigdy w odpowiedziach / logach. Szansa trafia do folderu handlowca
+  OPIEKUNA firmy (folder z `owner_id` = właściciel tokenu; lista Leads, etap Cold; firma w Cold Mail → lista Cold Mail); opiekun bez
+  połączenia = brak eksportu. Eksport WYŁĄCZNIE przez kolejkę (`ubr_onorbit_jobs`), jeden rekord na firmę (`ubr_onorbit_exports`
+  UNIQUE org+firma) z `Idempotency-Key` stałym przy ponowieniach. Aktualizacja: tylko blok `ClickUpTaskBuilder::START/END` (hash) i PUSTE
+  pola sprzedażowe (po `options.sales_key`), z `version` — nigdy etap, lista, komentarze. Opcji list wyboru nie tworzymy.
+  Etapy OnOrbit → Pipeline (`OnOrbitStageSyncService`, `/sales/opportunities?updated_since`): domyślnie wyłączone, tylko przy ZMIANIE
+  etapu / listy, szkic sekwencji bez wysyłki; aplikacja nie zmienia etapów w OnOrbit. Testy: `tests/onorbit.php` (mocki HTTP).
 - UWAGA BEZPIECZEŃSTWO: prywatny klucz SSH `key` (+ `key.pub`) był śledzony w repozytorium (commit `9b24093`); 10.10.2026 usunięty z drzewa
   (`git rm`, bez commita) — nadal jest w historii, wymaga unieważnienia. Nie czytać, nie używać, nie przywracać, nie dodawać do paczek. Plan rotacji i usunięcia z historii: `docs/SECURITY-KEY.md`
   (przepisanie historii Git tylko za zgodą właściciela). Nowe sekrety (ClickUp, klucz szyfrowania) wyłącznie w `wp-config.php`.

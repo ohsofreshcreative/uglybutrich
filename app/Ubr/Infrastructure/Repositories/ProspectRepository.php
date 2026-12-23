@@ -217,9 +217,11 @@ class ProspectRepository
 		array_unshift($args, $organizationId);
 
 		$total = (int) $this->db->value("SELECT COUNT(*) FROM {$from} WHERE {$whereSql}", ...$args);
+		// Link do zadania w aktywnej integracji CRM (OnOrbit zastępuje ClickUp, gdy jest skonfigurowany); pole zachowuje nazwę.
+		$crmExports = \App\Ubr\Services\OnOrbitConnectionService::enabled() ? Tables::ONORBIT_EXPORTS : Tables::CLICKUP_EXPORTS;
 		$items = $this->db->rows(
 			"SELECT c.*, p.id AS prospect_id, p.status, p.status AS pipeline_status, p.priority, p.owner_user_id, p.qualification, p.next_action_at, p.last_activity_at, p.archived_at, p.created_at AS saved_at, rel.relevance_score, " . LeadFilters::select() . ",
-				(SELECT e.task_url FROM {$this->db->table(Tables::CLICKUP_EXPORTS)} e WHERE e.organization_id = p.organization_id AND e.company_id = p.company_id AND e.export_status = 'success' ORDER BY e.id DESC LIMIT 1) AS clickup_task_url
+				(SELECT e.task_url FROM {$this->db->table($crmExports)} e WHERE e.organization_id = p.organization_id AND e.company_id = p.company_id AND e.export_status = 'success' ORDER BY e.id DESC LIMIT 1) AS clickup_task_url
 			FROM {$from}
 			WHERE {$whereSql}
 			ORDER BY " . ($leadOrder ?? match ($orderBy) {

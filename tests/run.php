@@ -330,6 +330,8 @@ add_filter('ubr/queue/async', '__return_false');
 // zmieniają treść między przypadkami); testowane osobno w tests/performance-p104.php.
 add_filter('ubr/http/page_cache_enabled', '__return_false');
 add_filter('ubr/registry/namespace', fn () => 'ubrt_');
+// OnOrbit: testy niezależne od UBR_ONORBIT_URL w wp-config (inaczej ClickUp jest wyłączony); tests/onorbit.php podstawia adres mocka.
+add_filter('ubr/onorbit/base_url', fn () => '');
 // DNS testowych domen *.ubrtest.pl: publiczny adres; internal.ubrtest.pl → adres prywatny (test SSRF).
 add_filter('ubr/url_guard/resolve', fn ($r, $host) => str_ends_with($host, 'ubrtest.pl') ? ($host === 'internal.ubrtest.pl' ? ['10.0.0.5'] : ['93.184.216.34']) : $r, 10, 2);
 
@@ -1513,6 +1515,7 @@ try {
 	require __DIR__ . '/performance-p104.php';
 	require __DIR__ . '/discover-claim-p1043.php';
 	require __DIR__ . '/clickup-status-sync.php';
+	require __DIR__ . '/onorbit.php';
 	require __DIR__ . '/sequences-p105.php';
 	require __DIR__ . '/login-app.php';
 
@@ -1544,6 +1547,7 @@ try {
 
 		delete_option('ubr_ac_ov_' . $orgId); // wersja cache Action Center organizacji testowej
 		$wpdb->delete($db->table(Tables::CLICKUP_JOBS), ['organization_id' => $orgId]); // kolejka ClickUp nie ma klucza obcego (historia)
+		$wpdb->delete($db->table(Tables::ONORBIT_JOBS), ['organization_id' => $orgId]); // kolejka OnOrbit — jak ClickUp, bez klucza obcego
 		$wpdb->delete($db->table(Tables::ORGANIZATIONS), ['id' => $orgId]); // kaskada: członkowie, wyszukiwania, wyniki, prospekty
 	}
 
@@ -1574,7 +1578,7 @@ try {
 	}
 
 	foreach ((array) _get_cron_array() as $ts => $hooks) {
-		foreach (['ubr_discovery_tick', 'ubr_verification_tick', 'ubr_analysis_tick', 'ubr_contacts_tick', 'ubr_clickup_tick', 'ubr_lead_tick', 'ubr_phones_tick', 'ubr_site_age_tick', 'ubr_sequences_tick'] as $hook) {
+		foreach (['ubr_discovery_tick', 'ubr_verification_tick', 'ubr_analysis_tick', 'ubr_contacts_tick', 'ubr_clickup_tick', 'ubr_onorbit_tick', 'ubr_lead_tick', 'ubr_phones_tick', 'ubr_site_age_tick', 'ubr_sequences_tick'] as $hook) {
 			foreach ((array) ($hooks[$hook] ?? []) as $event) {
 				wp_unschedule_event($ts, $hook, $event['args']);
 			}
