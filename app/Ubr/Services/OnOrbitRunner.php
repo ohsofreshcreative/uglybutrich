@@ -157,7 +157,7 @@ class OnOrbitRunner
 		$listId = (int) ($lists[$kind] ?? 0);
 
 		if ($listId <= 0) {
-			return $this->handleError($job, $export, $connection, new OnOrbitError(OnOrbitError::CONFIG, $target['folder'] ? 'Folder handlowca w OnOrbit nie ma listy Leads — kliknij „Testuj / odśwież” w Ustawieniach → OnOrbit.' : 'Handlowiec nie ma przypisanego folderu w Sales Pipeline OnOrbit (Ustawienia → OnOrbit).'));
+			return $this->handleError($job, $export, $connection, new OnOrbitError(OnOrbitError::CONFIG, $target['folder'] ? 'Folder handlowca w OnOrbit nie ma listy „Leads” — kliknij „Testuj / odśwież foldery” w Ustawieniach → OnOrbit.' : 'Handlowiec nie ma przypisanego folderu OnOrbit (Ustawienia → OnOrbit).'));
 		}
 
 		$this->repo->updateExport((int) $export['id'], ['export_status' => 'running']);

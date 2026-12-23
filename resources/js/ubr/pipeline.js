@@ -347,7 +347,7 @@ export function registerPipeline(Alpine) {
     token: '',
     testResult: null,
     confirmDisconnect: false,
-    // user_id → '' (automatycznie po e-mailu) | '0' (bez eksportu) | id osoby w OnOrbit
+    // user_id → '' (bez folderu) | id folderu w OnOrbit
     assign: {},
 
     get canConnect() {
@@ -378,7 +378,7 @@ export function registerPipeline(Alpine) {
 
     setStatus(data) {
       this.status = data;
-      this.assign = Object.fromEntries((data?.members || []).map((m) => [m.user_id, m.source === 'manual' ? String(m.onorbit_user_id || 0) : '']));
+      this.assign = Object.fromEntries((data?.members || []).map((m) => [m.user_id, m.folder_id ? String(m.folder_id) : '']));
     },
 
     setStageSync(data) {
@@ -424,8 +424,8 @@ export function registerPipeline(Alpine) {
       }
     },
     async saveMembers() {
-      const members = Object.entries(this.assign).map(([userId, v]) => ({ user_id: Number(userId), onorbit_user_id: v === '' ? null : Number(v) }));
-      const r = await this.run(() => api('/onorbit/members', { method: 'POST', body: { members } }), 'Zapisano przypisania handlowców.');
+      const members = Object.entries(this.assign).map(([userId, v]) => ({ user_id: Number(userId), folder_id: v === '' ? null : Number(v) }));
+      const r = await this.run(() => api('/onorbit/members', { method: 'POST', body: { members } }), 'Zapisano foldery handlowców.');
       if (r) this.setStatus(r);
     },
     async saveClaimSync(body) {

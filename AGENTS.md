@@ -215,10 +215,11 @@ Reguły bezpieczeństwa (obowiązkowe):
 - OnOrbit (ARCHITECTURE §25, `app/Ubr/Infrastructure/OnOrbit`, `OnOrbit*Service`, `OnOrbitRunner`): ZASTĘPUJE ClickUp, gdy jest skonfigurowany
   (`UBR_ONORBIT_URL` w wp-config; `OnOrbitConnectionService::enabled()`) — wtedy UI, reguły, synchronizacja statusów i automatyzacja przejęcia
   ClickUp są wyłączone, dane ClickUp zostają w bazie. Połączenie = JEDEN token API OnOrbit organizacji wklejony przez owner / admin
-  (zakresy tasks:read, tasks:write, lists:read, sales:read, users:read), szyfrowany `SecretBox`, nigdy w odpowiedziach / logach; handlowcy
-  niczego nie łączą. Szansa trafia do folderu handlowca OPIEKUNA firmy: członek organizacji → osoba w OnOrbit (po e-mailu — porównanie
-  skrótów, adresów z OnOrbit nie zapisujemy — albo ręcznie, ustawienie `onorbit_members`) → folder z jej `owner_id` (lista Leads, etap Cold;
-  firma w Cold Mail → lista Cold Mail); opiekun bez folderu = brak eksportu. Eksport WYŁĄCZNIE przez kolejkę (`ubr_onorbit_jobs`), jeden rekord na firmę (`ubr_onorbit_exports`
+  (zakresy tasks:read, tasks:write, lists:read, spaces:read, users:read, sales:read), szyfrowany `SecretBox`, nigdy w odpowiedziach / logach;
+  handlowcy niczego nie łączą. Folder handlowca WYBIERA owner / admin (ustawienie `onorbit_member_folders`: user_id → folder; tylko foldery
+  z listą o nazwie „Leads”; NIE używamy folderów „Nowy handlowiec” z Sales Pipeline). Szansa trafia do folderu OPIEKUNA firmy na listę
+  „Leads” (firma w Cold Mail → lista „Cold mail”, jeśli jest); opiekun bez folderu = brak eksportu. Pole „Właściciel” = osoba OnOrbit
+  z tym samym e-mailem (porównanie skrótów — adresów z OnOrbit nie zapisujemy). Eksport WYŁĄCZNIE przez kolejkę (`ubr_onorbit_jobs`), jeden rekord na firmę (`ubr_onorbit_exports`
   UNIQUE org+firma) z `Idempotency-Key` stałym przy ponowieniach. Aktualizacja: tylko blok `ClickUpTaskBuilder::START/END` (hash) i PUSTE
   pola sprzedażowe (po `options.sales_key`), z `version` — nigdy etap, lista, komentarze. Opcji list wyboru nie tworzymy.
   Etapy OnOrbit → Pipeline (`OnOrbitStageSyncService`, `/sales/opportunities?updated_since`): domyślnie wyłączone, tylko przy ZMIANIE

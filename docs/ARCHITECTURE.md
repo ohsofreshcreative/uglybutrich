@@ -1108,16 +1108,17 @@ i zadania po przejęciu ClickUp są wtedy wyłączone.
 
 - **Połączenie organizacji** (`OnOrbitConnectionService`, `ubr_onorbit_connections` — jeden wiersz na organizację, zapisany na osobę,
   która wkleiła token): owner / admin wkleja jeden token API OnOrbit (`oo_` + 48 znaków; zakresy `tasks:read`, `tasks:write`, `lists:read`,
-  `sales:read`, `users:read`) — najlepiej administratora OnOrbit, który widzi foldery wszystkich handlowców. Test / odświeżenie:
-  `GET /token` (zakresy, stan, wygaśnięcie) + `GET /sales/pipeline` (foldery z `owner_id` i aktywną listą Leads) + `GET /users`
-  (osoby; z adresu e-mail zapisujemy tylko skrót SHA-256). Foldery i osoby są zapamiętane w połączeniu (kolumna `folder`). Token szyfrowany
-  `SecretBox`; 401 / brak zakresu → „wymaga nowego tokenu”; UI ostrzega 7 dni przed wygaśnięciem.
-- **Przypisanie handlowca** (`OnOrbitConnectionService::assignment()`): członek organizacji → osoba w OnOrbit → jej folder. Domyślnie
-  po e-mailu, ręcznie w ustawieniu organizacji `onorbit_members` (user_id → id osoby; 0 = bez eksportu). Bez folderu → brak eksportu
-  z komunikatem. Nowy folder w OnOrbit widać po „Testuj / odśwież foldery”.
+  `spaces:read`, `users:read`, `sales:read`) — najlepiej administratora OnOrbit, który widzi wszystkie foldery. Test / odświeżenie:
+  `GET /token` (zakresy, stan, wygaśnięcie) + `GET /spaces`, `/folders`, `/lists` (foldery z listą o nazwie „Leads”, opcjonalnie „Cold mail”)
+  + `GET /users` (osoby; z adresu e-mail zapisujemy tylko skrót SHA-256). Katalog jest zapamiętany w połączeniu (kolumna `folder`).
+  Token szyfrowany `SecretBox`; 401 / brak zakresu → „wymaga nowego tokenu”; UI ostrzega 7 dni przed wygaśnięciem.
+- **Folder handlowca** (`OnOrbitConnectionService::assignment()`): wybiera owner / admin w ustawieniach (`onorbit_member_folders`:
+  user_id → id folderu; kilka osób może mieć ten sam folder). Foldery „Nowy handlowiec” z Sales Pipeline nie są wymagane (decyzja
+  z 11.12.2026 — Panel CEO rozpoznaje sprzedaż po nazwach list). Bez folderu → brak eksportu z komunikatem. Pole „Właściciel” = osoba
+  OnOrbit z tym samym e-mailem. Nowy folder widać po „Testuj / odśwież foldery”.
 - **Eksport** (`OnOrbitExportService`, `OnOrbitRunner`, `ubr_onorbit_exports` UNIQUE org+firma, `ubr_onorbit_jobs`): ręczny (karta firmy,
   zaznaczone w Prospects, maks. 20), po przejęciu (ustawienie `onorbit_on_claim`, domyślnie wyłączone) i aktualizacja po `contacts_done`.
-  Folder = przypisanie opiekuna firmy (bez opiekuna — eksportującego); worker zawsze używa bieżącego połączenia organizacji. `POST /tasks` na listę Leads (Cold Mail, gdy status prospektu = Mailing),
+  Folder = folder opiekuna firmy (bez opiekuna — eksportującego); worker zawsze używa bieżącego połączenia organizacji. `POST /tasks` na listę „Leads” (lista „Cold mail”, gdy status prospektu = Mailing),
   status z `sales_stage = cold`, opis = blok `ClickUpTaskBuilder`, pola sprzedażowe po `options.sales_key`: Firma, Osoba kontaktowa,
   Branża i Źródło (tylko istniejąca opcja o tej nazwie — źródło „Ugly but Rich”), Właściciel. `Idempotency-Key` rekordu eksportu
   przy każdej próbie (OnOrbit pamięta odpowiedź 2xx 24 h). 429 / 5xx / sieć → ponowienie (maks. 3), `idempotency_key_reused` → błąd do sprawdzenia.
@@ -1129,5 +1130,6 @@ i zadania po przejęciu ClickUp są wtedy wyłączone.
   `in_discussion`, Offer Sent → `proposal_sent`, Acquired → `won`, Lost → `lost`, Disqualified → `not_a_fit` (+ opcjonalny szkic sekwencji).
 - REST: `/onorbit/status|connect|test|disconnect|members|claim-sync|stage-sync|stage-sync/run|exports|exports/recent|batches/{id}`,
   `/companies/{id}/onorbit`; uprawnienia: podgląd `onorbit.connect`, eksport `onorbit.export`, połączenie i przypisania `organization.update`. Migracja M016. Testy: `tests/onorbit.php`.
-- Strona OnOrbit (repo `OnOrbit`): endpoint tokenowy `GET /api/v1/sales/pipeline` (zakres `sales:read`) i `custom_values` w dokumentacji
-  `POST/PATCH /tasks` (OpenAPI 1.5.0).
+- Strona OnOrbit (repo `OnOrbit`): `custom_values` w dokumentacji `POST/PATCH /tasks` (OpenAPI 1.5.0) i endpoint tokenowy
+  `GET /api/v1/sales/pipeline` (zakres `sales:read`; integracja z niego nie korzysta). Etapy → Pipeline działają tylko dla list
+  w przestrzeni Sales Pipeline (`/sales/opportunities`).

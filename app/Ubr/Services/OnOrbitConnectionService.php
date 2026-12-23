@@ -5,6 +5,7 @@ namespace App\Ubr\Services;
 use App\Ubr\Domain\Tenancy\TenantContext;
 use App\Ubr\Infrastructure\Database\Db;
 use App\Ubr\Infrastructure\OnOrbit\OnOrbitClient;
+use App\Ubr\Infrastructure\OnOrbit\OnOrbitError;
 use App\Ubr\Infrastructure\Repositories\MemberRepository;
 use App\Ubr\Infrastructure\Repositories\OnOrbitRepository;
 use App\Ubr\Infrastructure\Repositories\OrganizationRepository;
@@ -14,27 +15,31 @@ use App\Ubr\Support\UbrException;
 
 /**
  * Połączenie z OnOrbit dla CAŁEJ organizacji: właściciel / administrator wkleja jeden token API (np. swój — administrator
- * OnOrbit widzi foldery wszystkich handlowców). Handlowcy niczego nie konfigurują.
+ * OnOrbit widzi wszystkie foldery). Handlowcy niczego nie konfigurują.
  *
- * Przypisanie handlowca: członek organizacji → osoba w OnOrbit → jej folder w Sales Pipeline (`owner_id`). Domyślnie
- * po adresie e-mail (porównanie skrótów — adresów z OnOrbit nie zapisujemy), ręczna zmiana w ustawieniach organizacji
- * (`onorbit_members`: user_id → id osoby w OnOrbit, 0 = bez eksportu). Szansa trafia do folderu opiekuna firmy.
+ * Folder handlowca wybiera owner / admin w ustawieniach (`onorbit_member_folders`: user_id → id folderu OnOrbit; kilka osób
+ * może mieć ten sam folder). W folderze szansa trafia na listę o nazwie „Leads” (firma w Cold Mail — lista „Cold mail”,
+ * jeśli jest); folderu bez listy „Leads” nie da się wybrać. Pole „Właściciel” szansy = osoba w OnOrbit z tym samym adresem
+ * e-mail co handlowiec (porównanie skrótów — adresów z OnOrbit nie zapisujemy).
  *
  * Konfiguracja (wp-config.php, nie w repozytorium i nie w bazie): `UBR_ONORBIT_URL` (adres instalacji OnOrbit).
  * Token z zakresami REQUIRED_SCOPES, zapis tylko zaszyfrowany (SecretBox); nigdy w odpowiedziach, HTML, JS ani logach.
- * Foldery i osoby z OnOrbit są zapamiętywane przy połączeniu i odświeżane przyciskiem „Testuj / odśwież”.
+ * Foldery, listy i osoby z OnOrbit są zapamiętywane przy połączeniu i odświeżane przyciskiem „Testuj / odśwież foldery”.
  */
 class OnOrbitConnectionService
 {
-	public const REQUIRED_SCOPES = ['tasks:read', 'tasks:write', 'lists:read', 'sales:read', 'users:read'];
+	public const REQUIRED_SCOPES = ['tasks:read', 'tasks:write', 'lists:read', 'spaces:read', 'users:read', 'sales:read'];
 
-	public const SETTING_MEMBERS = 'onorbit_members';
+	public const SETTING_MEMBERS = 'onorbit_member_folders';
+
+	/** Nazwy list w folderze (porównanie bez wielkości liter) → rola listy. */
+	private const LIST_NAMES = ['leads' => 'leads', 'cold mail' => 'cold_mail', 'cold_mail' => 'cold_mail', 'coldmail' => 'cold_mail'];
 
 	/** Ostrzeżenie o wygasającym tokenie (dni). */
 	private const EXPIRY_WARNING_DAYS = 7;
 
-	/** Maks. stron listy osób OnOrbit (po 100). */
-	private const PEOPLE_PAGES = 10;
+	/** Maks. stron (po 100) przy odczycie osób, przestrzeni, folderów i list. */
+	private const MAX_PAGES = 20;
 
 	public function __construct(
 		private OnOrbitRepository $repo,
@@ -153,49 +158,35 @@ class OnOrbitConnectionService
 	}
 
 	/**
-	 * Folder handlowca dla członka organizacji (bez zapytań do OnOrbit — z zapamiętanych folderów i osób).
+	 * Folder handlowca i osoba w OnOrbit dla członka organizacji (bez zapytań do OnOrbit — z zapamiętanego katalogu).
 	 *
 	 * @param array<string, mixed> $connection połączenie organizacji
-	 * @return array{onorbit_user_id: ?int, onorbit_user_name: ?string, folder: ?array<string, mixed>, source: ?string}
+	 * @return array{onorbit_user_id: ?int, onorbit_user_name: ?string, folder: ?array<string, mixed>}
 	 */
 	public function assignment(array $connection, int $organizationId, int $userId): array
 	{
 		$dir = (array) ($connection['folder'] ?? []);
-		$map = self::memberMap($organizationId);
-		$people = [];
-
-		foreach ((array) ($dir['people'] ?? []) as $p) {
-			$people[(int) $p['id']] = $p;
-		}
-
-		$ooId = null;
-		$source = null;
-
-		if (array_key_exists((string) $userId, $map)) {
-			$ooId = (int) $map[(string) $userId] ?: null;
-			$source = 'manual';
-		} else {
-			$email = (string) (get_userdata($userId)->user_email ?? '');
-
-			foreach ($people as $p) {
-				if ($email !== '' && hash_equals((string) ($p['email_hash'] ?? ''), self::emailHash($email))) {
-					$ooId = (int) $p['id'];
-					$source = 'email';
-					break;
-				}
-			}
-		}
-
+		$folderId = self::memberMap($organizationId)[(string) $userId] ?? 0;
 		$folder = null;
 
 		foreach ((array) ($dir['folders'] ?? []) as $f) {
-			if ($ooId && (int) $f['owner_id'] === $ooId) {
+			if ($folderId > 0 && (int) $f['folder_id'] === $folderId) {
 				$folder = $f;
 				break;
 			}
 		}
 
-		return ['onorbit_user_id' => $ooId, 'onorbit_user_name' => $ooId ? ($people[$ooId]['name'] ?? null) : null, 'folder' => $folder, 'source' => $source];
+		$email = (string) (get_userdata($userId)->user_email ?? '');
+		$person = null;
+
+		foreach ((array) ($dir['people'] ?? []) as $p) {
+			if ($email !== '' && hash_equals((string) ($p['email_hash'] ?? ''), self::emailHash($email))) {
+				$person = $p;
+				break;
+			}
+		}
+
+		return ['onorbit_user_id' => $person ? (int) $person['id'] : null, 'onorbit_user_name' => $person['name'] ?? null, 'folder' => $folder];
 	}
 
 	/**
@@ -214,21 +205,8 @@ class OnOrbitConnectionService
 		$expires = $c && $c['token_expires_at'] ? strtotime($c['token_expires_at'] . ' UTC') : null;
 		$manage = $ctx->can('organization.update');
 		$members = [];
-		$people = [];
 
 		if ($c) {
-			$folderOf = [];
-
-			foreach ((array) ($c['folder']['folders'] ?? []) as $f) {
-				$folderOf[(int) $f['owner_id']] ??= (string) $f['name'];
-			}
-
-			foreach ((array) ($c['folder']['people'] ?? []) as $p) {
-				if (isset($folderOf[(int) $p['id']])) {
-					$people[] = ['id' => (int) $p['id'], 'name' => (string) $p['name'], 'folder' => $folderOf[(int) $p['id']]];
-				}
-			}
-
 			foreach (app(MemberRepository::class)->list($ctx->organizationId) as $m) {
 				if (! $manage && (int) $m['user_id'] !== $ctx->userId) {
 					continue;
@@ -239,10 +217,9 @@ class OnOrbitConnectionService
 					'user_id' => (int) $m['user_id'],
 					'name' => (string) ($m['display_name'] ?: ('#' . $m['user_id'])),
 					'role' => (string) $m['role'],
-					'onorbit_user_id' => $a['onorbit_user_id'],
+					'folder_id' => $a['folder'] ? (int) $a['folder']['folder_id'] : null,
+					'folder' => $a['folder'] ? self::folderLabel($a['folder']) : null,
 					'onorbit_user_name' => $a['onorbit_user_name'],
-					'folder' => $a['folder']['name'] ?? null,
-					'source' => $a['source'],
 				];
 			}
 		}
@@ -259,7 +236,8 @@ class OnOrbitConnectionService
 			'token_expiring' => $expires !== null && $expires > time() && $expires - time() < self::EXPIRY_WARNING_DAYS * DAY_IN_SECONDS,
 			'folders' => $c ? count((array) ($c['folder']['folders'] ?? [])) : 0,
 			'members' => $members,
-			'people' => $manage ? $people : [],
+			// Do wyboru (owner / admin): foldery z listą „Leads”.
+			'folder_options' => $manage && $c ? array_map(fn ($f) => ['id' => (int) $f['folder_id'], 'label' => self::folderLabel($f), 'cold_mail' => ! empty($f['lists']['cold_mail'])], (array) ($c['folder']['folders'] ?? [])) : [],
 			'connected_at' => $c && $c['connected_at'] ? gmdate('c', strtotime($c['connected_at'] . ' UTC')) : null,
 			'last_checked_at' => $c && $c['last_checked_at'] ? gmdate('c', strtotime($c['last_checked_at'] . ' UTC')) : null,
 			'last_error' => $c['last_error'] ?? null,
@@ -291,7 +269,7 @@ class OnOrbitConnectionService
 
 		$this->repo->updateConnection((int) $c['id'], $found['fields'] + ['last_checked_at' => Db::now()]);
 
-		return ['ok' => true, 'message' => sprintf('Połączenie działa (konto: %s, foldery handlowców: %d).', $found['fields']['onorbit_user_name'] ?? '—', count($found['fields']['folder']['folders']))];
+		return ['ok' => true, 'message' => sprintf('Połączenie działa (konto: %s, foldery z listą „Leads”: %d).', $found['fields']['onorbit_user_name'] ?? '—', count($found['fields']['folder']['folders']))];
 	}
 
 	public function disconnect(TenantContext $ctx): void
@@ -304,40 +282,37 @@ class OnOrbitConnectionService
 	}
 
 	/**
-	 * Ręczne przypisania handlowców (owner / admin). Wartość: id osoby OnOrbit z folderem, 0 = bez eksportu,
-	 * null = automatycznie po e-mailu.
+	 * Foldery handlowców (owner / admin). Wartość: id folderu z listą „Leads”; null / 0 = bez folderu (bez eksportu).
 	 *
-	 * @param array<string, mixed> $input members: list<{user_id, onorbit_user_id}>
+	 * @param array<string, mixed> $input members: list<{user_id, folder_id}>
 	 * @return array<string, mixed> status()
 	 */
 	public function saveMembers(TenantContext $ctx, array $input): array
 	{
 		$this->assertManage($ctx);
 		$c = $this->repo->orgConnection($ctx->organizationId) ?? throw UbrException::invalid('OnOrbit nie jest połączony.');
-		$owners = array_map(fn ($f) => (int) $f['owner_id'], (array) ($c['folder']['folders'] ?? []));
+		$folderIds = array_map(fn ($f) => (int) $f['folder_id'], (array) ($c['folder']['folders'] ?? []));
 		$memberIds = array_map(fn ($m) => (int) $m['user_id'], app(MemberRepository::class)->list($ctx->organizationId));
 		$map = self::memberMap($ctx->organizationId);
 
 		foreach ((array) ($input['members'] ?? []) as $row) {
 			$userId = (int) ($row['user_id'] ?? 0);
-			$value = $row['onorbit_user_id'] ?? null;
+			$folderId = (int) ($row['folder_id'] ?? 0);
 
 			if (! in_array($userId, $memberIds, true)) {
 				throw UbrException::invalid('Osoba spoza organizacji.');
 			}
 
-			if ($value === null || $value === '') {
+			if ($folderId <= 0) {
 				unset($map[(string) $userId]);
 				continue;
 			}
 
-			$value = (int) $value;
-
-			if ($value !== 0 && ! in_array($value, $owners, true)) {
-				throw UbrException::invalid('Wybrana osoba nie ma folderu w Sales Pipeline OnOrbit — kliknij „Testuj / odśwież” po dodaniu folderu.');
+			if (! in_array($folderId, $folderIds, true)) {
+				throw UbrException::invalid('Wybrany folder nie ma listy „Leads” albo token go nie widzi — kliknij „Testuj / odśwież foldery”.');
 			}
 
-			$map[(string) $userId] = $value;
+			$map[(string) $userId] = $folderId;
 		}
 
 		$orgs = app(OrganizationRepository::class);
@@ -349,7 +324,7 @@ class OnOrbitConnectionService
 	}
 
 	/**
-	 * Odczyt tokenu, folderów handlowców (Sales Pipeline) i osób workspace.
+	 * Odczyt tokenu i katalogu OnOrbit: foldery z listą „Leads” (+ „Cold mail”) i osoby workspace (skrót e-maila).
 	 *
 	 * @return array{error: ?string, reconnect: bool, fields: array<string, mixed>}
 	 */
@@ -383,55 +358,84 @@ class OnOrbitConnectionService
 			'last_error' => null,
 		];
 
-		$pipeline = $this->client->pipeline($token, $organizationId);
+		$spaces = $this->collect($token, 'spaces', $organizationId);
+		$folders = $spaces['error'] ? $spaces : $this->collect($token, 'folders', $organizationId);
+		$lists = $folders['error'] ? $folders : $this->collect($token, 'lists', $organizationId);
+		$users = $lists['error'] ? $lists : $this->collect($token, 'users', $organizationId);
 
-		if ($pipeline['error']) {
-			$message = $pipeline['error']->kind === 'not_found' ? 'W OnOrbit nie ma Sales Pipeline albo właściciel tokenu go nie widzi.' : $pipeline['error']->getMessage();
-
-			return ['error' => $message, 'reconnect' => $pipeline['error']->needsReconnect(), 'fields' => []];
+		if ($users['error']) {
+			return ['error' => $users['error']->getMessage(), 'reconnect' => $users['error']->needsReconnect(), 'fields' => []];
 		}
 
-		$folders = [];
+		$spaceNames = array_column(array_map(fn ($sp) => ['id' => (int) ($sp['id'] ?? 0), 'name' => (string) ($sp['name'] ?? '')], $spaces['items']), 'name', 'id');
+		$roles = [];
 
-		foreach ((array) ($pipeline['data']['folders'] ?? []) as $f) {
-			$lists = [];
+		foreach ($lists['items'] as $l) {
+			$role = self::LIST_NAMES[mb_strtolower(trim((string) ($l['name'] ?? '')))] ?? null;
 
-			foreach ((array) ($f['lists'] ?? []) as $l) {
-				if (empty($l['archived']) && is_string($l['kind'] ?? null) && (int) ($l['list_id'] ?? 0) > 0) {
-					$lists[$l['kind']] = (int) $l['list_id'];
-				}
+			// Pierwsza lista o danej nazwie w folderze (listy poza folderem i zarchiwizowane pomijamy).
+			if ($role && (int) ($l['folder_id'] ?? 0) > 0 && empty($l['archived_at'])) {
+				$roles[(int) $l['folder_id']][$role] ??= (int) $l['id'];
 			}
-
-			// Folder bez aktywnej listy Leads nie przyjmie szansy — pomijamy.
-			if (! empty($f['archived']) || (int) ($f['owner_id'] ?? 0) <= 0 || empty($lists['leads'])) {
-				continue;
-			}
-
-			$folders[] = ['folder_id' => (int) ($f['folder_id'] ?? 0), 'name' => mb_substr((string) ($f['name'] ?? ''), 0, 190), 'owner_id' => (int) $f['owner_id'], 'lists' => $lists];
 		}
 
-		if ($folders === []) {
-			return ['error' => 'Właściciel tokenu nie widzi żadnego folderu handlowca z listą Leads w Sales Pipeline OnOrbit — utwórz foldery (Sales Pipeline → Nowy handlowiec) albo użyj tokenu administratora OnOrbit.', 'reconnect' => false, 'fields' => []];
+		$found = [];
+		$without = [];
+
+		foreach ($folders['items'] as $f) {
+			$id = (int) ($f['id'] ?? 0);
+			$entry = ['folder_id' => $id, 'name' => mb_substr((string) ($f['name'] ?? ''), 0, 190), 'space' => mb_substr((string) ($spaceNames[(int) ($f['space_id'] ?? 0)] ?? ''), 0, 190)];
+
+			if ($id > 0 && empty($f['archived_at']) && ! empty($roles[$id]['leads'])) {
+				$found[] = $entry + ['lists' => $roles[$id]];
+			} elseif ($id > 0 && empty($f['archived_at'])) {
+				$without[] = self::folderLabel($entry);
+			}
+		}
+
+		if ($found === []) {
+			$owner = $fields['onorbit_user_name'] ?? 'Właściciel tokenu';
+			$message = $without === []
+				? sprintf('%s nie widzi w OnOrbit żadnego folderu (workspace #%s). Foldery prywatne widzi tylko osoba z dostępem i administrator workspace — użyj tokenu administratora.', $owner, $fields['workspace_id'] ?? '?')
+				: sprintf('%s widzi foldery (%d), ale żaden nie ma listy o nazwie „Leads”: %s. Szansa trafia na listę „Leads” wybranego folderu.', $owner, count($without), implode(', ', array_slice($without, 0, 8)) . (count($without) > 8 ? ', …' : ''));
+
+			return ['error' => mb_substr($message, 0, 480), 'reconnect' => false, 'fields' => []];
 		}
 
 		$people = [];
+
+		foreach ($users['items'] as $m) {
+			$u = (array) ($m['user'] ?? []);
+
+			if ((int) ($u['id'] ?? 0) > 0) {
+				$people[] = ['id' => (int) $u['id'], 'name' => mb_substr((string) ($u['name'] ?? ''), 0, 190), 'email_hash' => ! empty($u['email']) ? self::emailHash((string) $u['email']) : null];
+			}
+		}
+
+		$fields['folder'] = ['folders' => $found, 'people' => $people];
+
+		return ['error' => null, 'reconnect' => false, 'fields' => $fields];
+	}
+
+	/**
+	 * Wszystkie strony katalogu OnOrbit (przestrzenie / foldery / listy / osoby).
+	 *
+	 * @return array{items: list<array<string, mixed>>, error: ?OnOrbitError}
+	 */
+	private function collect(string $token, string $what, ?int $organizationId): array
+	{
+		$items = [];
 		$cursor = null;
 
-		for ($page = 0; $page < self::PEOPLE_PAGES; $page++) {
-			$r = $this->client->users($token, ['per_page' => 100] + ($cursor ? ['cursor' => $cursor] : []), $organizationId);
+		for ($page = 0; $page < self::MAX_PAGES; $page++) {
+			$query = ['per_page' => 100] + ($cursor ? ['cursor' => $cursor] : []);
+			$r = $what === 'users' ? $this->client->users($token, $query, $organizationId) : $this->client->directory($token, $what, $query, $organizationId);
 
 			if ($r['error']) {
-				return ['error' => $r['error']->getMessage(), 'reconnect' => $r['error']->needsReconnect(), 'fields' => []];
+				return ['items' => [], 'error' => $r['error']];
 			}
 
-			foreach ((array) $r['data'] as $m) {
-				$u = (array) ($m['user'] ?? []);
-
-				if ((int) ($u['id'] ?? 0) > 0) {
-					$people[] = ['id' => (int) $u['id'], 'name' => mb_substr((string) ($u['name'] ?? ''), 0, 190), 'email_hash' => ! empty($u['email']) ? self::emailHash((string) $u['email']) : null];
-				}
-			}
-
+			array_push($items, ...array_values(array_filter((array) $r['data'], 'is_array')));
 			$cursor = $r['meta']['next_cursor'] ?? null;
 
 			if (! $cursor) {
@@ -439,13 +443,21 @@ class OnOrbitConnectionService
 			}
 		}
 
-		$fields['folder'] = ['space_id' => (int) ($pipeline['data']['space_id'] ?? 0), 'folders' => $folders, 'people' => $people];
-
-		return ['error' => null, 'reconnect' => false, 'fields' => $fields];
+		return ['items' => $items, 'error' => null];
 	}
 
 	/**
-	 * @return array<string, int> user_id => id osoby w OnOrbit (0 = bez eksportu)
+	 * „Przestrzeń › Folder” do wyboru i komunikatów.
+	 *
+	 * @param array<string, mixed> $folder
+	 */
+	private static function folderLabel(array $folder): string
+	{
+		return trim(($folder['space'] ?? '') !== '' ? $folder['space'] . ' › ' . $folder['name'] : (string) ($folder['name'] ?? ''));
+	}
+
+	/**
+	 * @return array<string, int> user_id => id folderu w OnOrbit
 	 */
 	public static function memberMap(int $organizationId): array
 	{

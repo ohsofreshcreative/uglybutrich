@@ -98,11 +98,6 @@ class OnOrbitClient
 		return $this->request($token, 'GET', '/token', null, [], $organizationId);
 	}
 
-	public function pipeline(string $token, ?int $organizationId = null): array
-	{
-		return $this->request($token, 'GET', '/sales/pipeline', null, [], $organizationId);
-	}
-
 	/**
 	 * Członkowie workspace (paginacja kursorowa; e-mail służy wyłącznie do dopasowania handlowców, nie jest zapisywany).
 	 *
@@ -111,6 +106,17 @@ class OnOrbitClient
 	public function users(string $token, array $query = [], ?int $organizationId = null): array
 	{
 		return $this->request($token, 'GET', '/users', null, $query, $organizationId);
+	}
+
+	/**
+	 * Przestrzenie, foldery i listy (paginacja kursorowa) — wybór folderów handlowców w ustawieniach.
+	 *
+	 * @param string $what spaces | folders | lists
+	 * @param array<string, mixed> $query
+	 */
+	public function directory(string $token, string $what, array $query = [], ?int $organizationId = null): array
+	{
+		return $this->request($token, 'GET', '/' . (in_array($what, ['spaces', 'folders', 'lists'], true) ? $what : 'spaces'), null, $query, $organizationId);
 	}
 
 	public function getList(string $token, int $listId, ?int $organizationId = null): array

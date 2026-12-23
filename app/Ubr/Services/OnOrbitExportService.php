@@ -15,8 +15,8 @@ use App\Ubr\Support\UbrException;
  * Eksport firm do Sales Pipeline OnOrbit — WYŁĄCZNIE przez kolejkę (OnOrbitRunner), nigdy w żądaniu użytkownika.
  *
  * - Jedna szansa na firmę w organizacji (`ubr_onorbit_exports` UNIQUE org + firma); ponowny eksport = aktualizacja.
- * - Token organizacji (OnOrbitConnectionService); szansa trafia do folderu OPIEKUNA firmy (przypisanie handlowca →
- *   folder w Sales Pipeline); firma bez opiekuna → folder osoby, która eksportuje. Bez folderu → komunikat, bez eksportu.
+ * - Token organizacji (OnOrbitConnectionService); szansa trafia do folderu OPIEKUNA firmy (folder wybrany dla handlowca
+ *   w ustawieniach); firma bez opiekuna → folder osoby, która eksportuje. Bez folderu → komunikat, bez eksportu.
  * - Po „Przejmij firmę” (ustawienie organizacji, domyślnie wyłączone) szansa powstaje automatycznie w tle.
  */
 class OnOrbitExportService
@@ -152,7 +152,7 @@ class OnOrbitExportService
 		if (! $folder) {
 			$who = $userId === $ctx->userId ? 'Nie masz' : sprintf('Opiekun firmy (%s) nie ma', app(PipelineService::class)->userBrief($userId)['name'] ?? '#' . $userId);
 
-			return ['connection' => null, 'user_id' => $userId, 'folder' => null, 'reason' => 'no_folder', 'message' => $who . ' przypisanego folderu w Sales Pipeline OnOrbit — przypisanie ustawia właściciel lub administrator (Ustawienia → OnOrbit).'];
+			return ['connection' => null, 'user_id' => $userId, 'folder' => null, 'reason' => 'no_folder', 'message' => $who . ' przypisanego folderu OnOrbit — folder wybiera właściciel lub administrator (Ustawienia → OnOrbit).'];
 		}
 
 		return ['connection' => $c, 'user_id' => $userId, 'folder' => $folder, 'reason' => null, 'message' => null];

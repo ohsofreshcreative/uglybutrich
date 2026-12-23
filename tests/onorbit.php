@@ -1,6 +1,6 @@
 <?php
 /**
- * Integracja OnOrbit (Sales Pipeline): token organizacji, przypisania handlowców, eksport przez kolejkę, etapy → Pipeline.
+ * Integracja OnOrbit: token organizacji, foldery handlowców wybierane w ustawieniach, eksport przez kolejkę, etapy → Pipeline.
  * OnOrbit WYŁĄCZNIE na mockach HTTP.
  *
  * Dołączane z tests/run.php po clickup-status-sync.php (korzysta z $orgF, $uF, $uF1, $uF2, $fMk, $sF, $db, $created).
@@ -26,11 +26,12 @@ $ooBase = 'https://onorbit.ubrtest.example';
 $ooTokOk = 'oo_' . str_repeat('A', 24) . str_repeat('b', 24);
 $ooTokScope = 'oo_' . str_repeat('C', 48);
 $ooTokDead = 'oo_' . str_repeat('D', 48);
+$ooTokNoLeads = 'oo_' . str_repeat('E', 48);
 $GLOBALS['ubrt_oo'] = ['calls' => [], 'posts' => [], 'patches' => [], 'tasks' => [], 'fail_post' => 0, 'opps' => [], 'next_id' => 9001];
 
 add_filter('ubr/onorbit/throttle', '__return_false');
 $ooEmailF1 = get_userdata($uF1)->user_email;
-$ooMock = function ($pre, $args, $url) use ($ooBase, $ooTokOk, $ooTokScope, $ooTokDead, $ooEmailF1) {
+$ooMock = function ($pre, $args, $url) use ($ooBase, $ooTokOk, $ooTokScope, $ooTokDead, $ooTokNoLeads, $ooEmailF1) {
 	if (! str_starts_with((string) $url, $ooBase . '/api/v1')) {
 		return $pre;
 	}
@@ -48,17 +49,34 @@ $ooMock = function ($pre, $args, $url) use ($ooBase, $ooTokOk, $ooTokScope, $ooT
 	}
 
 	if ($method === 'GET' && $path === '/token') {
-		$scopes = $token === $ooTokScope ? ['tasks:read', 'lists:read', 'sales:read'] : ['tasks:read', 'tasks:write', 'lists:read', 'sales:read', 'users:read'];
+		$scopes = $token === $ooTokScope ? ['tasks:read', 'lists:read', 'sales:read'] : ['tasks:read', 'tasks:write', 'lists:read', 'spaces:read', 'users:read', 'sales:read'];
 
 		return $json(200, ['data' => ['id' => 5, 'workspace_id' => 3, 'prefix' => substr($token, 0, 8), 'scopes' => $scopes, 'state' => 'active', 'expires_at' => gmdate('c', time() + 3 * DAY_IN_SECONDS), 'owner' => ['id' => 1, 'name' => 'Admin OnOrbit', 'service_account' => false]]]);
 	}
 
-	if ($method === 'GET' && $path === '/sales/pipeline') {
-		return $json(200, ['data' => ['pipeline_id' => 1, 'space_id' => 40, 'folders' => [
-			['id' => 2, 'folder_id' => 60, 'name' => 'Inny handlowiec', 'owner_id' => 99, 'archived' => false, 'lists' => [['kind' => 'leads', 'list_id' => 601, 'archived' => false]]],
-			['id' => 1, 'folder_id' => 50, 'name' => 'Folder F1', 'owner_id' => 71, 'archived' => false, 'lists' => [['kind' => 'leads', 'list_id' => 501, 'archived' => false], ['kind' => 'cold_mail', 'list_id' => 502, 'archived' => false]]],
-			['id' => 3, 'folder_id' => 70, 'name' => 'Folder bez Leads', 'owner_id' => 5, 'archived' => false, 'lists' => [['kind' => 'cold_mail', 'list_id' => 702, 'archived' => false]]],
-		]]]);
+	// Katalog: przestrzenie, foldery (dwie strony), listy — listy rozpoznawane po nazwie.
+	if ($method === 'GET' && $path === '/spaces') {
+		return $json(200, ['data' => [['id' => 40, 'name' => 'Sales']], 'meta' => ['next_cursor' => null]]);
+	}
+
+	if ($method === 'GET' && $path === '/folders') {
+		if ($token === $ooTokNoLeads) {
+			return $json(200, ['data' => [['id' => 70, 'space_id' => 40, 'name' => 'Folder bez Leads', 'archived_at' => null], ['id' => 80, 'space_id' => 40, 'name' => 'Pusty', 'archived_at' => null]], 'meta' => ['next_cursor' => null]]);
+		}
+
+		return empty($q['cursor'])
+			? $json(200, ['data' => [['id' => 50, 'space_id' => 40, 'name' => 'Folder F1', 'archived_at' => null], ['id' => 60, 'space_id' => 40, 'name' => 'Inny handlowiec', 'archived_at' => null]], 'meta' => ['next_cursor' => 'f2']])
+			: $json(200, ['data' => [['id' => 70, 'space_id' => 40, 'name' => 'Folder bez Leads', 'archived_at' => null]], 'meta' => ['next_cursor' => null]]);
+	}
+
+	if ($method === 'GET' && $path === '/lists') {
+		return $json(200, ['data' => [
+			['id' => 501, 'space_id' => 40, 'folder_id' => 50, 'name' => 'Leads', 'archived_at' => null],
+			['id' => 502, 'space_id' => 40, 'folder_id' => 50, 'name' => 'Cold mail', 'archived_at' => null],
+			['id' => 601, 'space_id' => 40, 'folder_id' => 60, 'name' => ' LEADS ', 'archived_at' => null],
+			['id' => 702, 'space_id' => 40, 'folder_id' => 70, 'name' => 'Cold Mail', 'archived_at' => null],
+			['id' => 999, 'space_id' => 40, 'folder_id' => null, 'name' => 'Leads', 'archived_at' => null],
+		], 'meta' => ['next_cursor' => null]]);
 	}
 
 	// Osoby workspace (dwie strony — kursor).
@@ -147,16 +165,24 @@ UbrT::eq(403, ubrt_rest($uF1, 'POST', '/onorbit/connect', ['token' => $ooTokOk])
 UbrT::eq(422, ubrt_rest($uF, 'POST', '/onorbit/connect', ['token' => 'abc'])['status'], 'OO-3. token o złym formacie odrzucony bez zapytania do OnOrbit');
 $r = ubrt_rest($uF, 'POST', '/onorbit/connect', ['token' => $ooTokScope]);
 UbrT::ok($r['status'] === 422 && str_contains((string) ($r['data']['message'] ?? ''), 'tasks:write') && str_contains((string) ($r['data']['message'] ?? ''), 'users:read') && ! $ooRepo->orgConnection($orgF), 'OO-3. token bez wymaganych zakresów: komunikat z brakującymi zakresami, nic nie zapisano');
+$r = ubrt_rest($uF, 'POST', '/onorbit/connect', ['token' => $ooTokNoLeads]);
+$msg = (string) ($r['data']['message'] ?? '');
+UbrT::ok($r['status'] === 422 && str_contains($msg, 'żaden nie ma listy o nazwie „Leads”: Sales › Folder bez Leads, Sales › Pusty') && ! $ooRepo->orgConnection($orgF), 'OO-3. żaden folder nie ma listy „Leads”: komunikat wymienia widoczne foldery, nic nie zapisano');
 $r = ubrt_rest($uF, 'POST', '/onorbit/connect', ['token' => $ooTokOk]);
 $conn = $ooRepo->orgConnection($orgF);
 $ooMembers = array_column($r['data']['members'] ?? [], null, 'user_id');
-UbrT::ok($r['status'] === 200 && $r['data']['connected'] === true && $r['data']['folders'] === 2 && $r['data']['token_expiring'] === true && ($r['data']['account']['name'] ?? '') === 'Admin OnOrbit', 'OO-4. połączenie organizacji: foldery z listą Leads (folder bez Leads pominięty), ostrzeżenie o wygasaniu tokenu');
-UbrT::ok(($ooMembers[$uF1]['folder'] ?? '') === 'Folder F1' && ($ooMembers[$uF1]['source'] ?? '') === 'email' && array_key_exists($uF2, $ooMembers) && $ooMembers[$uF2]['folder'] === null && array_column($r['data']['people'], 'id') === [71, 99], 'OO-4. handlowiec dopasowany po e-mailu (bez rozróżniania wielkości liter, druga strona osób), bez dopasowania → brak folderu');
+UbrT::ok($r['status'] === 200 && $r['data']['connected'] === true && $r['data']['folders'] === 2 && $r['data']['token_expiring'] === true && ($r['data']['account']['name'] ?? '') === 'Admin OnOrbit', 'OO-4. połączenie organizacji: foldery z listą „Leads” (po nazwie, wszystkie strony), ostrzeżenie o wygasaniu tokenu');
+UbrT::ok(array_column($r['data']['folder_options'], 'label', 'id') === [50 => 'Sales › Folder F1', 60 => 'Sales › Inny handlowiec'] && $r['data']['folder_options'][0]['cold_mail'] === true && $r['data']['folder_options'][1]['cold_mail'] === false, 'OO-4. do wyboru tylko foldery z listą „Leads” (lista poza folderem pominięta), informacja o liście Cold mail');
+UbrT::ok(array_key_exists($uF1, $ooMembers) && $ooMembers[$uF1]['folder'] === null && ($ooMembers[$uF1]['onorbit_user_name'] ?? '') === 'Handlowiec F1' && $ooMembers[$uF2]['onorbit_user_name'] === null, 'OO-4. bez wyboru folderu brak eksportu; osoba w OnOrbit (pole Właściciel) dopasowana po e-mailu bez rozróżniania wielkości liter');
 UbrT::ok(! str_contains(wp_json_encode($r['data']), $ooTokOk) && ! str_contains((string) $conn['token_ciphertext'], $ooTokOk) && app(OnOrbitConnectionService::class)->token($conn) === $ooTokOk, 'OO-4. token zaszyfrowany w bazie i nigdy nie wraca w odpowiedzi');
 UbrT::ok(! str_contains(strtolower(wp_json_encode($conn['folder'])), strtolower($ooEmailF1)) && ! str_contains(wp_json_encode($r['data']), 'admin@onorbit.test'), 'OO-4. adresy e-mail z OnOrbit nie są zapisywane ani zwracane (tylko skrót)');
 UbrT::ok(! str_contains(wp_json_encode($GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare("SELECT * FROM {$db->table(Tables::API_REQUESTS)} WHERE provider = 'onorbit' AND organization_id = %d", $orgF))), $ooTokOk), 'OO-4. dziennik zapytań bez tokenu');
+UbrT::eq(403, ubrt_rest($uF1, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'folder_id' => 50]]])['status'], 'OO-4. pracownik nie wybiera folderów');
+UbrT::eq(422, ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'folder_id' => 70]]])['status'], 'OO-4. folderu bez listy „Leads” nie da się wybrać');
+$r = ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'folder_id' => 50]]]);
+UbrT::eq('Sales › Folder F1', array_column($r['data']['members'] ?? [], 'folder', 'user_id')[$uF1] ?? '', 'OO-4. owner wybiera folder handlowca');
 $st = ubrt_rest($uF1, 'GET', '/onorbit/status')['data'];
-UbrT::ok($st['connected'] === true && $st['can_manage'] === false && count($st['members']) === 1 && $st['members'][0]['folder'] === 'Folder F1' && $st['people'] === [] && $st['token_prefix'] === null, 'OO-4. pracownik widzi tylko swój folder (bez listy osób i prefiksu tokenu)');
+UbrT::ok($st['connected'] === true && $st['can_manage'] === false && count($st['members']) === 1 && $st['members'][0]['folder'] === 'Sales › Folder F1' && $st['folder_options'] === [] && $st['token_prefix'] === null, 'OO-4. pracownik widzi tylko swój folder (bez listy folderów i prefiksu tokenu)');
 
 // Eksport: szansa w folderze opiekuna, lista Leads, etap Cold, pola sprzedażowe.
 $cO = $fMk('oo1', 'OnOrbit Jeden', 'https://oo-1.ubrtest.pl/');
@@ -193,30 +219,25 @@ $ooWork();
 $keys = array_column(array_slice($GLOBALS['ubrt_oo']['posts'], -2), 'key');
 UbrT::ok($ooRepo->exportFor($orgF, $cO2)['export_status'] === 'success' && count($keys) === 2 && $keys[0] === $keys[1], 'OO-7. ponowienie z tym samym Idempotency-Key (bez ryzyka duplikatu)');
 
-// Opiekun bez folderu → szansa nie trafia do cudzego folderu; ręczne przypisanie (owner / admin) → jego folder.
+// Opiekun bez folderu → szansa nie trafia do cudzego folderu; wybrany folder (owner / admin) → jego folder.
 $cO3 = $fMk('oo3', 'OnOrbit Trzy', 'https://oo-3.ubrtest.pl/');
 ubrt_rest($uF2, 'POST', '/prospects', ['company_id' => $cO3]);
 $pO3 = (int) app(PipelineRepository::class)->prospectForCompany($orgF, $cO3)['id'];
 ubrt_rest($uF, 'POST', '/prospects/' . $pO3, ['owner_user_id' => $uF2]);
 $r = ubrt_rest($uF1, 'POST', '/onorbit/exports', ['company_ids' => [$cO3]]);
 UbrT::ok(($r['data']['skipped'][0]['reason'] ?? '') === 'no_folder' && ! $ooRepo->exportFor($orgF, $cO3), 'OO-8. opiekun bez folderu w OnOrbit: brak eksportu do folderu innej osoby');
-UbrT::eq(403, ubrt_rest($uF1, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF2, 'onorbit_user_id' => 99]]])['status'], 'OO-8. pracownik nie zmienia przypisań');
-UbrT::eq(422, ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF2, 'onorbit_user_id' => 5]]])['status'], 'OO-8. osoba bez folderu z listą Leads nie może być przypisana');
-$r = ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF2, 'onorbit_user_id' => 99]]]);
-$ooMembers = array_column($r['data']['members'] ?? [], null, 'user_id');
-UbrT::ok($r['status'] === 200 && ($ooMembers[$uF2]['folder'] ?? '') === 'Inny handlowiec' && ($ooMembers[$uF2]['source'] ?? '') === 'manual', 'OO-8. ręczne przypisanie handlowca do folderu');
+ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF2, 'folder_id' => 60]]]);
 ubrt_rest($uF1, 'POST', '/onorbit/exports', ['company_ids' => [$cO3]]);
 $ooWork();
 $post = end($GLOBALS['ubrt_oo']['posts']) ?: ['body' => []];
-UbrT::ok(($ooRepo->exportFor($orgF, $cO3)['export_status'] ?? '') === 'success' && ($post['body']['list_id'] ?? 0) === 601 && ($post['body']['custom_values']['f3'] ?? null) === [99] && (int) $ooRepo->exportFor($orgF, $cO3)['user_id'] === $uF2, 'OO-8. eksport (zlecony przez innego pracownika) trafia do folderu przypisanego opiekuna');
-$r = ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'onorbit_user_id' => 0]]]);
+UbrT::ok(($ooRepo->exportFor($orgF, $cO3)['export_status'] ?? '') === 'success' && ($post['body']['list_id'] ?? 0) === 601 && ! isset($post['body']['custom_values']['f3']) && (int) $ooRepo->exportFor($orgF, $cO3)['user_id'] === $uF2, 'OO-8. eksport (zlecony przez innego pracownika) trafia do folderu opiekuna; bez osoby w OnOrbit pole Właściciel puste');
+ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'folder_id' => null]]]);
 $cO6 = $fMk('oo6', 'OnOrbit Szesc', 'https://oo-6.ubrtest.pl/');
 ubrt_rest($uF1, 'POST', '/prospects', ['company_id' => $cO6]);
 $pO6 = (int) app(PipelineRepository::class)->prospectForCompany($orgF, $cO6)['id'];
 ubrt_rest($uF, 'POST', '/prospects/' . $pO6, ['owner_user_id' => $uF1]);
-UbrT::eq('no_folder', ubrt_rest($uF1, 'POST', '/onorbit/exports', ['company_ids' => [$cO6]])['data']['skipped'][0]['reason'] ?? '', 'OO-8. „Bez eksportu” wyłącza dopasowanie po e-mailu');
-ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'onorbit_user_id' => null]]]);
-UbrT::eq('Folder F1', array_column(ubrt_rest($uF, 'GET', '/onorbit/status')['data']['members'], 'folder', 'user_id')[$uF1] ?? '', 'OO-8. powrót do automatycznego dopasowania po e-mailu');
+UbrT::eq('no_folder', ubrt_rest($uF1, 'POST', '/onorbit/exports', ['company_ids' => [$cO6]])['data']['skipped'][0]['reason'] ?? '', 'OO-8. usunięcie folderu handlowca wyłącza jego eksport');
+ubrt_rest($uF, 'POST', '/onorbit/members', ['members' => [['user_id' => $uF1, 'folder_id' => 50]]]);
 
 // Aktualizacja: blok opisu + tylko puste pola, z wersją zadania.
 $GLOBALS['ubrt_oo']['tasks'][9001]['custom_values']['f1'] = 'Nazwa zmieniona ręcznie';
