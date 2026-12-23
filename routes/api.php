@@ -137,9 +137,10 @@ return [
 
 	// Integracja OnOrbit (Sales Pipeline) — token API per użytkownik, eksport tylko przez kolejkę.
 	['GET', '/onorbit/status', [OnOrbitController::class, 'status'], 'onorbit.connect'],
-	['POST', '/onorbit/connect', [OnOrbitController::class, 'connect'], 'onorbit.connect'],
-	['POST', '/onorbit/test', [OnOrbitController::class, 'test'], 'onorbit.connect'],
-	['POST', '/onorbit/disconnect', [OnOrbitController::class, 'disconnect'], 'onorbit.connect'],
+	['POST', '/onorbit/connect', [OnOrbitController::class, 'connect'], 'organization.update'],
+	['POST', '/onorbit/test', [OnOrbitController::class, 'test'], 'organization.update'],
+	['POST', '/onorbit/disconnect', [OnOrbitController::class, 'disconnect'], 'organization.update'],
+	['POST', '/onorbit/members', [OnOrbitController::class, 'saveMembers'], 'organization.update'],
 	['POST', '/onorbit/claim-sync', [OnOrbitController::class, 'saveClaimSync'], 'organization.update'],
 	['GET', '/onorbit/stage-sync', [OnOrbitController::class, 'stageSync'], 'onorbit.connect'],
 	['POST', '/onorbit/stage-sync', [OnOrbitController::class, 'saveStageSync'], 'organization.update'],

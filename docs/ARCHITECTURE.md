@@ -1106,23 +1106,28 @@ OnOrbit (własna aplikacja zadań OhSoFresh) zastępuje ClickUp, gdy `UBR_ONORBI
 (`OnOrbitConnectionService::enabled()`; w produkcji tylko HTTPS). Dane ClickUp zostają w bazie, ale UI, reguły, synchronizacja statusów
 i zadania po przejęciu ClickUp są wtedy wyłączone.
 
-- **Połączenie** (`OnOrbitConnectionService`, `ubr_onorbit_connections`, UNIQUE org+użytkownik): użytkownik wkleja token API OnOrbit
-  (`oo_` + 48 znaków; zakresy `tasks:read`, `tasks:write`, `lists:read`, `sales:read`). Test: `GET /token` (zakresy, stan, wygaśnięcie,
-  właściciel) + `GET /sales/pipeline` (folder handlowca = folder z `owner_id` właściciela tokenu, wymagana lista Leads). Token szyfrowany
+- **Połączenie organizacji** (`OnOrbitConnectionService`, `ubr_onorbit_connections` — jeden wiersz na organizację, zapisany na osobę,
+  która wkleiła token): owner / admin wkleja jeden token API OnOrbit (`oo_` + 48 znaków; zakresy `tasks:read`, `tasks:write`, `lists:read`,
+  `sales:read`, `users:read`) — najlepiej administratora OnOrbit, który widzi foldery wszystkich handlowców. Test / odświeżenie:
+  `GET /token` (zakresy, stan, wygaśnięcie) + `GET /sales/pipeline` (foldery z `owner_id` i aktywną listą Leads) + `GET /users`
+  (osoby; z adresu e-mail zapisujemy tylko skrót SHA-256). Foldery i osoby są zapamiętane w połączeniu (kolumna `folder`). Token szyfrowany
   `SecretBox`; 401 / brak zakresu → „wymaga nowego tokenu”; UI ostrzega 7 dni przed wygaśnięciem.
+- **Przypisanie handlowca** (`OnOrbitConnectionService::assignment()`): członek organizacji → osoba w OnOrbit → jej folder. Domyślnie
+  po e-mailu, ręcznie w ustawieniu organizacji `onorbit_members` (user_id → id osoby; 0 = bez eksportu). Bez folderu → brak eksportu
+  z komunikatem. Nowy folder w OnOrbit widać po „Testuj / odśwież foldery”.
 - **Eksport** (`OnOrbitExportService`, `OnOrbitRunner`, `ubr_onorbit_exports` UNIQUE org+firma, `ubr_onorbit_jobs`): ręczny (karta firmy,
   zaznaczone w Prospects, maks. 20), po przejęciu (ustawienie `onorbit_on_claim`, domyślnie wyłączone) i aktualizacja po `contacts_done`.
-  Połączenie = opiekun firmy (bez opiekuna — eksportujący). `POST /tasks` na listę Leads (Cold Mail, gdy status prospektu = Mailing),
+  Folder = przypisanie opiekuna firmy (bez opiekuna — eksportującego); worker zawsze używa bieżącego połączenia organizacji. `POST /tasks` na listę Leads (Cold Mail, gdy status prospektu = Mailing),
   status z `sales_stage = cold`, opis = blok `ClickUpTaskBuilder`, pola sprzedażowe po `options.sales_key`: Firma, Osoba kontaktowa,
   Branża i Źródło (tylko istniejąca opcja o tej nazwie — źródło „Ugly but Rich”), Właściciel. `Idempotency-Key` rekordu eksportu
   przy każdej próbie (OnOrbit pamięta odpowiedź 2xx 24 h). 429 / 5xx / sieć → ponowienie (maks. 3), `idempotency_key_reused` → błąd do sprawdzenia.
   Aktualizacja: `GET /tasks/{id}` → blok opisu (gdy hash się zgadza) + puste pola, `PATCH` z `version` (409 → ponowienie).
 - **Etapy → Pipeline** (`OnOrbitStageSyncService`, ustawienie `onorbit_stage_sync`, worker `onorbit_stage` co ~5 min): odczyt
-  `GET /sales/opportunities?updated_since=` tokenem każdego połączonego handlowca; szansa ↔ firma tylko przez `task_id` eksportu.
+  `GET /sales/opportunities?updated_since=` tokenem organizacji; szansa ↔ firma tylko przez `task_id` eksportu.
   Wyzwalacz = lista Cold Mail albo etap; reguła działa tylko przy zmianie względem `exports.stage/list_kind`, zdarzenie `onorbit_stage`.
   Domyślne mapowanie: Cold Mail → `mailing`, Contacting → `contacted`, Consultation / Concept Workshop / Offer Preparation / Negotiation →
   `in_discussion`, Offer Sent → `proposal_sent`, Acquired → `won`, Lost → `lost`, Disqualified → `not_a_fit` (+ opcjonalny szkic sekwencji).
-- REST: `/onorbit/status|connect|test|disconnect|claim-sync|stage-sync|stage-sync/run|exports|exports/recent|batches/{id}`,
-  `/companies/{id}/onorbit`; uprawnienia `onorbit.connect`, `onorbit.export`. Migracja M016. Testy: `tests/onorbit.php`.
+- REST: `/onorbit/status|connect|test|disconnect|members|claim-sync|stage-sync|stage-sync/run|exports|exports/recent|batches/{id}`,
+  `/companies/{id}/onorbit`; uprawnienia: podgląd `onorbit.connect`, eksport `onorbit.export`, połączenie i przypisania `organization.update`. Migracja M016. Testy: `tests/onorbit.php`.
 - Strona OnOrbit (repo `OnOrbit`): endpoint tokenowy `GET /api/v1/sales/pipeline` (zakres `sales:read`) i `custom_values` w dokumentacji
   `POST/PATCH /tasks` (OpenAPI 1.5.0).

@@ -3,16 +3,13 @@
 	<div class="flex items-center gap-2">
 		<h3 class="font-extrabold text-[14px] flex-1">OnOrbit</h3>
 		<span x-show="cu && cu.connection" class="ubr-badge-confirmed">Połączono</span>
-		<span x-show="cu && !cu.connection" class="ubr-badge-unavailable">Brak połączenia</span>
+		<span x-show="cu && !cu.connection" class="ubr-badge-unavailable" x-text="cu?.missing?.reason === 'no_folder' ? 'Brak folderu' : 'Brak połączenia'"></span>
 	</div>
 	<template x-if="!cu"><div class="ubr-skeleton h-10"></div></template>
 	<template x-if="cu">
 		<div class="space-y-3 text-[13px]">
-			<template x-if="!cu.connection && !cu.owner_missing_connection">
-				<p class="text-ink-muted">Połącz swoje konto w <a class="underline" :href="UBR.urls.settings + '#onorbit'">Ustawienia → Integracje → OnOrbit</a>.</p>
-			</template>
-			<template x-if="cu.owner_missing_connection">
-				<p class="text-ink-muted">Szansa trafia do folderu opiekuna firmy, a opiekun nie połączył jeszcze konta OnOrbit.</p>
+			<template x-if="cu.missing">
+				<p class="text-ink-muted"><span x-text="cu.missing.message"></span> <a class="underline" :href="UBR.urls.settings + '#onorbit'">Ustawienia → OnOrbit</a></p>
 			</template>
 
 			<template x-if="cu.connection">

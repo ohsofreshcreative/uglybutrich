@@ -347,6 +347,8 @@ export function registerPipeline(Alpine) {
     token: '',
     testResult: null,
     confirmDisconnect: false,
+    // user_id → '' (automatycznie po e-mailu) | '0' (bez eksportu) | id osoby w OnOrbit
+    assign: {},
 
     get canConnect() {
       return can('onorbit.connect');
@@ -364,7 +366,7 @@ export function registerPipeline(Alpine) {
       }
       try {
         const [status, stageSync] = await Promise.all([api('/onorbit/status'), api('/onorbit/stage-sync')]);
-        this.status = status;
+        this.setStatus(status);
         this.setStageSync(stageSync);
         if (status.connected && can('onorbit.export')) this.recent = (await api('/onorbit/exports/recent')).items;
       } catch (e) {
@@ -372,6 +374,11 @@ export function registerPipeline(Alpine) {
       } finally {
         this.loading = false;
       }
+    },
+
+    setStatus(data) {
+      this.status = data;
+      this.assign = Object.fromEntries((data?.members || []).map((m) => [m.user_id, m.source === 'manual' ? String(m.onorbit_user_id || 0) : '']));
     },
 
     setStageSync(data) {
@@ -397,9 +404,9 @@ export function registerPipeline(Alpine) {
       const token = this.token.trim();
       this.token = '';
       if (!token) return;
-      const r = await this.run(() => api('/onorbit/connect', { method: 'POST', body: { token } }), 'Połączono konto OnOrbit.');
+      const r = await this.run(() => api('/onorbit/connect', { method: 'POST', body: { token } }), 'Połączono OnOrbit dla organizacji.');
       if (r) {
-        this.status = r;
+        this.setStatus(r);
         this.testResult = null;
         this.load();
       }
@@ -409,12 +416,17 @@ export function registerPipeline(Alpine) {
       await this.load();
     },
     async disconnect() {
-      const r = await this.run(() => api('/onorbit/disconnect', { method: 'POST' }), 'Rozłączono konto OnOrbit. Zaplanowane eksporty tym połączeniem zostały anulowane.');
+      const r = await this.run(() => api('/onorbit/disconnect', { method: 'POST' }), 'Rozłączono OnOrbit. Zaplanowane eksporty zostały anulowane.');
       if (r) {
-        this.status = r;
+        this.setStatus(r);
         this.confirmDisconnect = false;
         this.recent = [];
       }
+    },
+    async saveMembers() {
+      const members = Object.entries(this.assign).map(([userId, v]) => ({ user_id: Number(userId), onorbit_user_id: v === '' ? null : Number(v) }));
+      const r = await this.run(() => api('/onorbit/members', { method: 'POST', body: { members } }), 'Zapisano przypisania handlowców.');
+      if (r) this.setStatus(r);
     },
     async saveClaimSync(body) {
       const r = await this.run(() => api('/onorbit/claim-sync', { method: 'POST', body }), 'Zapisano.');

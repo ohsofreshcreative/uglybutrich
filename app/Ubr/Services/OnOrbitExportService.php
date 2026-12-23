@@ -15,8 +15,8 @@ use App\Ubr\Support\UbrException;
  * Eksport firm do Sales Pipeline OnOrbit — WYŁĄCZNIE przez kolejkę (OnOrbitRunner), nigdy w żądaniu użytkownika.
  *
  * - Jedna szansa na firmę w organizacji (`ubr_onorbit_exports` UNIQUE org + firma); ponowny eksport = aktualizacja.
- * - Szansa trafia do folderu OPIEKUNA firmy (jego połączenie i token — w OnOrbit folder należy do handlowca);
- *   firma bez opiekuna → folder osoby, która eksportuje. Opiekun bez połączenia → komunikat, bez eksportu.
+ * - Token organizacji (OnOrbitConnectionService); szansa trafia do folderu OPIEKUNA firmy (przypisanie handlowca →
+ *   folder w Sales Pipeline); firma bez opiekuna → folder osoby, która eksportuje. Bez folderu → komunikat, bez eksportu.
  * - Po „Przejmij firmę” (ustawienie organizacji, domyślnie wyłączone) szansa powstaje automatycznie w tle.
  */
 class OnOrbitExportService
@@ -112,7 +112,7 @@ class OnOrbitExportService
 			$this->runner->kick();
 		}
 
-		$labels = ['already_exported' => 'już w OnOrbit', 'in_progress' => 'eksport w toku', 'not_exported' => 'brak wcześniejszego eksportu', 'archived' => 'zarchiwizowane', 'not_found' => 'firma niedostępna', 'limit' => 'dzienny limit nowych szans', 'no_connection' => 'opiekun bez połączenia OnOrbit'];
+		$labels = ['already_exported' => 'już w OnOrbit', 'in_progress' => 'eksport w toku', 'not_exported' => 'brak wcześniejszego eksportu', 'archived' => 'zarchiwizowane', 'not_found' => 'firma niedostępna', 'limit' => 'dzienny limit nowych szans', 'no_connection' => 'OnOrbit nie jest połączony', 'no_folder' => 'opiekun bez folderu w OnOrbit'];
 		$summary = [];
 
 		foreach ($skipped as $s) {
@@ -130,18 +130,32 @@ class OnOrbitExportService
 	}
 
 	/**
-	 * Połączenie, którym eksportujemy firmę: opiekuna (folder handlowca), a bez opiekuna — osoby eksportującej.
+	 * Połączenie organizacji i folder, do którego trafi firma: opiekuna, a bez opiekuna — osoby eksportującej.
+	 * `connection` = null, gdy brak gotowego połączenia albo ta osoba nie ma folderu (`reason` mówi, które).
 	 *
 	 * @param array<string, mixed>|null $prospect
-	 * @return array{connection: ?array<string, mixed>, user_id: int}
+	 * @return array{connection: ?array<string, mixed>, user_id: int, folder: ?array<string, mixed>, reason: ?string, message: ?string}
 	 */
 	public function connectionFor(TenantContext $ctx, ?array $prospect): array
 	{
 		$userId = $prospect && ! empty($prospect['owner_user_id']) ? (int) $prospect['owner_user_id'] : $ctx->userId;
-		$c = $this->repo->connection($ctx->organizationId, $userId);
-		$ready = $c && $c['status'] === 'connected' && ! empty($c['folder']['lists']['leads']) && $this->connections->token($c);
+		$c = $this->connections->connection($ctx->organizationId);
 
-		return ['connection' => $ready ? $c : null, 'user_id' => $userId];
+		if (! $c || $c['status'] !== 'connected' || ! $this->connections->token($c)) {
+			$message = $c ? 'Połączenie z OnOrbit wymaga nowego tokenu — właściciel lub administrator wkleja go w Ustawieniach → OnOrbit.' : 'OnOrbit nie jest połączony — właściciel lub administrator łączy go w Ustawieniach → OnOrbit.';
+
+			return ['connection' => null, 'user_id' => $userId, 'folder' => null, 'reason' => 'no_connection', 'message' => $message];
+		}
+
+		$folder = $this->connections->assignment($c, $ctx->organizationId, $userId)['folder'];
+
+		if (! $folder) {
+			$who = $userId === $ctx->userId ? 'Nie masz' : sprintf('Opiekun firmy (%s) nie ma', app(PipelineService::class)->userBrief($userId)['name'] ?? '#' . $userId);
+
+			return ['connection' => null, 'user_id' => $userId, 'folder' => null, 'reason' => 'no_folder', 'message' => $who . ' przypisanego folderu w Sales Pipeline OnOrbit — przypisanie ustawia właściciel lub administrator (Ustawienia → OnOrbit).'];
+		}
+
+		return ['connection' => $c, 'user_id' => $userId, 'folder' => $folder, 'reason' => null, 'message' => null];
 	}
 
 	/**
@@ -163,13 +177,12 @@ class OnOrbitExportService
 		$connection = $found['connection'];
 
 		if (! $connection) {
-			$who = $found['user_id'] === $ctx->userId ? 'Połącz swoje konto OnOrbit w Ustawieniach → Integracje → OnOrbit.' : sprintf('Opiekun firmy (%s) nie ma połączenia z OnOrbit — szansa trafia do folderu opiekuna.', app(PipelineService::class)->userBrief($found['user_id'])['name'] ?? '#' . $found['user_id']);
-
-			return $base + ['reason' => 'no_connection', 'message' => $who];
+			return $base + ['reason' => $found['reason'], 'message' => $found['message']];
 		}
 
+		// Zadanie w imieniu handlowca, do którego folderu trafia szansa (kontekst danych i pole „Właściciel”).
 		$job = fn (string $operation, int $exportId) => $this->repo->createJob([
-			'organization_id' => $ctx->organizationId, 'user_id' => (int) $connection['user_id'], 'connection_id' => (int) $connection['id'], 'export_id' => $exportId,
+			'organization_id' => $ctx->organizationId, 'user_id' => $found['user_id'], 'connection_id' => (int) $connection['id'], 'export_id' => $exportId,
 			'company_id' => $companyId, 'operation' => $operation, 'trigger_type' => $batch ? 'bulk' : 'manual', 'batch_id' => $batch,
 		]);
 
@@ -193,7 +206,7 @@ class OnOrbitExportService
 			return $base + ['reason' => 'limit', 'message' => sprintf('Dzienny limit nowych szans OnOrbit (%d) wyczerpany.', self::dailyLimit($ctx->organizationId))];
 		}
 
-		$exportId = $this->reserve($ctx->organizationId, $companyId, $prospect, $connection, $existing);
+		$exportId = $this->reserve($ctx->organizationId, $companyId, $prospect, $connection, $found['user_id'], $existing);
 
 		if ($exportId === null) {
 			return $base + ['reason' => 'in_progress', 'message' => 'Eksport tej firmy został już zlecony (równoległe kliknięcie).'];
@@ -210,11 +223,12 @@ class OnOrbitExportService
 	 *
 	 * @param array<string, mixed>|null $prospect
 	 * @param array<string, mixed> $connection
+	 * @param int $userId handlowiec, do którego folderu trafia szansa
 	 * @param array<string, mixed>|null $existing
 	 */
-	private function reserve(int $orgId, int $companyId, ?array $prospect, array $connection, ?array $existing): ?int
+	private function reserve(int $orgId, int $companyId, ?array $prospect, array $connection, int $userId, ?array $existing): ?int
 	{
-		$data = ['user_id' => (int) $connection['user_id'], 'connection_id' => (int) $connection['id'], 'workspace_id' => $connection['workspace_id'] !== null ? (int) $connection['workspace_id'] : null, 'last_error' => null];
+		$data = ['user_id' => $userId, 'connection_id' => (int) $connection['id'], 'workspace_id' => $connection['workspace_id'] !== null ? (int) $connection['workspace_id'] : null, 'last_error' => null];
 
 		if ($existing) {
 			$this->repo->updateExport((int) $existing['id'], $data + ['export_status' => 'queued', 'prospect_id' => $prospect ? (int) $prospect['id'] : $existing['prospect_id']]);
@@ -249,8 +263,8 @@ class OnOrbitExportService
 
 		return [
 			'configured' => OnOrbitConnectionService::enabled(),
-			'connection' => $found['connection'] ? ['folder' => $found['connection']['folder']['name'] ?? null, 'user' => app(PipelineService::class)->userBrief($found['user_id']), 'mine' => $found['user_id'] === $ctx->userId] : null,
-			'owner_missing_connection' => ! $found['connection'] && $found['user_id'] !== $ctx->userId,
+			'connection' => $found['connection'] ? ['folder' => $found['folder']['name'] ?? null, 'user' => app(PipelineService::class)->userBrief($found['user_id']), 'mine' => $found['user_id'] === $ctx->userId] : null,
+			'missing' => $found['connection'] ? null : ['reason' => $found['reason'], 'message' => $found['message']],
 			'current' => $export ? $this->presentExport($export) : null,
 			'history' => array_map(fn ($j) => $this->presentJob($j), $this->repo->jobsForCompany($ctx->organizationId, $companyId)),
 			'can_export' => $ctx->can('onorbit.export'),
@@ -337,14 +351,15 @@ class OnOrbitExportService
 			}
 
 			// Po przejęciu opiekunem jest przejmujący — jego folder handlowca.
-			$connection = $this->connectionFor($ctx, ['owner_user_id' => $ctx->userId])['connection'];
+			$found = $this->connectionFor($ctx, ['owner_user_id' => $ctx->userId]);
+			$connection = $found['connection'];
 
 			if (! $connection) {
-				return ['status' => 'needs_config', 'message' => 'Połącz swoje konto OnOrbit w Ustawieniach (token API z Sales Pipeline).'];
+				return ['status' => 'needs_config', 'message' => (string) $found['message']];
 			}
 
 			$existing = $this->repo->exportFor($ctx->organizationId, $companyId);
-			$job = fn (string $operation, int $exportId) => $this->repo->createJob(['organization_id' => $ctx->organizationId, 'user_id' => (int) $connection['user_id'], 'connection_id' => (int) $connection['id'], 'export_id' => $exportId, 'company_id' => $companyId, 'operation' => $operation, 'trigger_type' => 'claim']);
+			$job = fn (string $operation, int $exportId) => $this->repo->createJob(['organization_id' => $ctx->organizationId, 'user_id' => $ctx->userId, 'connection_id' => (int) $connection['id'], 'export_id' => $exportId, 'company_id' => $companyId, 'operation' => $operation, 'trigger_type' => 'claim']);
 
 			if ($existing && $existing['export_status'] === 'success' && $existing['task_id']) {
 				if ($this->repo->hasActiveJob($ctx->organizationId, $companyId, 'update')) {
@@ -366,7 +381,7 @@ class OnOrbitExportService
 			}
 
 			$prospect = $prospectId ? ['id' => $prospectId] : $this->pipeline->prospectForCompany($ctx->organizationId, $companyId);
-			$exportId = $this->reserve($ctx->organizationId, $companyId, $prospect, $connection, $existing);
+			$exportId = $this->reserve($ctx->organizationId, $companyId, $prospect, $connection, $ctx->userId, $existing);
 
 			if ($exportId === null) {
 				return ['status' => 'in_progress', 'message' => 'Synchronizacja z OnOrbit już trwa.'];
@@ -426,7 +441,9 @@ class OnOrbitExportService
 		$export = $this->repo->exportFor($ctx->organizationId, $companyId);
 
 		if (! $export) {
-			return $this->connectionFor($ctx, ['owner_user_id' => $ctx->userId])['connection'] ? $out('none', 'Oczekuje na synchronizację') : $out('needs_config', 'Wymaga konfiguracji', null, 'Połącz swoje konto OnOrbit w Ustawieniach.');
+			$found = $this->connectionFor($ctx, ['owner_user_id' => $ctx->userId]);
+
+			return $found['connection'] ? $out('none', 'Oczekuje na synchronizację') : $out('needs_config', 'Wymaga konfiguracji', null, $found['message']);
 		}
 
 		$url = UrlGuard::httpUrl($export['task_url'] ?? null);

@@ -7,8 +7,9 @@ use App\Ubr\Infrastructure\Database\Db;
 use App\Ubr\Infrastructure\Database\Tables;
 
 /**
- * Dane integracji OnOrbit: połączenia (per użytkownik + organizacja), eksporty firm do Sales Pipeline (jeden na firmę
- * w organizacji) i kolejka / historia operacji. Zapytania zawsze zawężone do organizacji (i użytkownika dla połączeń).
+ * Dane integracji OnOrbit: połączenie organizacji (jeden token administratora; wiersz zapisany na osobę, która go
+ * wkleiła), eksporty firm do Sales Pipeline (jeden na firmę w organizacji) i kolejka / historia operacji.
+ * Zapytania zawsze zawężone do organizacji.
  */
 class OnOrbitRepository
 {
@@ -34,15 +35,17 @@ class OnOrbitRepository
 	}
 
 	/**
+	 * Połączenie organizacji (najnowsze — connect usuwa poprzednie).
+	 *
 	 * @return array<string, mixed>|null
 	 */
-	public function connectionById(int $id): ?array
+	public function orgConnection(int $organizationId): ?array
 	{
-		return $this->decode($this->db->row("SELECT * FROM {$this->t(Tables::ONORBIT_CONNECTIONS)} WHERE id = %d", $id));
+		return $this->decode($this->db->row("SELECT * FROM {$this->t(Tables::ONORBIT_CONNECTIONS)} WHERE organization_id = %d ORDER BY id DESC LIMIT 1", $organizationId));
 	}
 
 	/**
-	 * Połączenia organizacji gotowe do użycia (synchronizacja etapów czyta szanse tokenem każdego handlowca).
+	 * Połączenia organizacji gotowe do użycia (synchronizacja etapów czyta szanse tokenem organizacji).
 	 *
 	 * @return list<array<string, mixed>>
 	 */
@@ -85,9 +88,23 @@ class OnOrbitRepository
 		$this->db->update(Tables::ONORBIT_CONNECTIONS, $this->encode($data) + ['updated_at' => Db::now()], ['id' => $id]);
 	}
 
-	public function deleteConnection(int $organizationId, int $userId): void
+	/**
+	 * Usunięcie połączeń organizacji (rozłączenie albo nowy token innego administratora).
+	 *
+	 * @return list<int> identyfikatory usuniętych połączeń
+	 */
+	public function deleteOrgConnections(int $organizationId, ?int $exceptUserId = null): array
 	{
-		$this->db->delete(Tables::ONORBIT_CONNECTIONS, ['organization_id' => $organizationId, 'user_id' => $userId]);
+		$t = $this->t(Tables::ONORBIT_CONNECTIONS);
+		$ids = array_map('intval', $exceptUserId === null
+			? $this->db->column("SELECT id FROM {$t} WHERE organization_id = %d", $organizationId)
+			: $this->db->column("SELECT id FROM {$t} WHERE organization_id = %d AND user_id <> %d", $organizationId, $exceptUserId));
+
+		foreach ($ids as $id) {
+			$this->db->delete(Tables::ONORBIT_CONNECTIONS, ['id' => $id]);
+		}
+
+		return $ids;
 	}
 
 	/* ------------------------------ eksporty ------------------------------ */

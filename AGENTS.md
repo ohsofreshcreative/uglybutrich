@@ -214,10 +214,11 @@ Reguły bezpieczeństwa (obowiązkowe):
     Następna migracja: M017 (wdrożone M001–M016).
 - OnOrbit (ARCHITECTURE §25, `app/Ubr/Infrastructure/OnOrbit`, `OnOrbit*Service`, `OnOrbitRunner`): ZASTĘPUJE ClickUp, gdy jest skonfigurowany
   (`UBR_ONORBIT_URL` w wp-config; `OnOrbitConnectionService::enabled()`) — wtedy UI, reguły, synchronizacja statusów i automatyzacja przejęcia
-  ClickUp są wyłączone, dane ClickUp zostają w bazie. Połączenie = token API OnOrbit wklejony przez użytkownika (zakresy tasks:read,
-  tasks:write, lists:read, sales:read), szyfrowany `SecretBox`, nigdy w odpowiedziach / logach. Szansa trafia do folderu handlowca
-  OPIEKUNA firmy (folder z `owner_id` = właściciel tokenu; lista Leads, etap Cold; firma w Cold Mail → lista Cold Mail); opiekun bez
-  połączenia = brak eksportu. Eksport WYŁĄCZNIE przez kolejkę (`ubr_onorbit_jobs`), jeden rekord na firmę (`ubr_onorbit_exports`
+  ClickUp są wyłączone, dane ClickUp zostają w bazie. Połączenie = JEDEN token API OnOrbit organizacji wklejony przez owner / admin
+  (zakresy tasks:read, tasks:write, lists:read, sales:read, users:read), szyfrowany `SecretBox`, nigdy w odpowiedziach / logach; handlowcy
+  niczego nie łączą. Szansa trafia do folderu handlowca OPIEKUNA firmy: członek organizacji → osoba w OnOrbit (po e-mailu — porównanie
+  skrótów, adresów z OnOrbit nie zapisujemy — albo ręcznie, ustawienie `onorbit_members`) → folder z jej `owner_id` (lista Leads, etap Cold;
+  firma w Cold Mail → lista Cold Mail); opiekun bez folderu = brak eksportu. Eksport WYŁĄCZNIE przez kolejkę (`ubr_onorbit_jobs`), jeden rekord na firmę (`ubr_onorbit_exports`
   UNIQUE org+firma) z `Idempotency-Key` stałym przy ponowieniach. Aktualizacja: tylko blok `ClickUpTaskBuilder::START/END` (hash) i PUSTE
   pola sprzedażowe (po `options.sales_key`), z `version` — nigdy etap, lista, komentarze. Opcji list wyboru nie tworzymy.
   Etapy OnOrbit → Pipeline (`OnOrbitStageSyncService`, `/sales/opportunities?updated_since`): domyślnie wyłączone, tylko przy ZMIANIE

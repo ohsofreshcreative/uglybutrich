@@ -106,13 +106,13 @@ class OnOrbitRunner
 			return $this->finish($job, 'cancelled', 'Rekord eksportu nie istnieje.');
 		}
 
-		// Połączenie musi należeć do użytkownika zadania w tej organizacji.
-		$connection = $job['connection_id'] ? $this->repo->connectionById((int) $job['connection_id']) : null;
+		// Zawsze aktualne połączenie organizacji (nowy token administratora przejmuje zaplanowane operacje).
+		$connection = $this->connections->connection((int) $job['organization_id']);
 
-		if (! $connection || (int) $connection['organization_id'] !== (int) $job['organization_id'] || (int) $connection['user_id'] !== (int) $job['user_id']) {
-			$this->failExport($job, 'Połączenie OnOrbit nie istnieje (rozłączone).');
+		if (! $connection) {
+			$this->failExport($job, 'OnOrbit nie jest połączony (rozłączono).');
 
-			return $this->finish($job, 'failed', 'Połączenie OnOrbit nie istnieje (rozłączone).', OnOrbitError::AUTH);
+			return $this->finish($job, 'failed', 'OnOrbit nie jest połączony (rozłączono).', OnOrbitError::AUTH);
 		}
 
 		$token = $this->connections->token($connection);
@@ -129,31 +129,35 @@ class OnOrbitRunner
 			return $this->finish($job, 'cancelled', 'Użytkownik nie należy już do organizacji.');
 		}
 
+		// Handlowiec szansy → osoba i folder w OnOrbit (przypisanie z ustawień organizacji).
+		$target = $this->connections->assignment($connection, (int) $job['organization_id'], (int) ($export['user_id'] ?: $job['user_id']));
+
 		return $job['operation'] === 'update'
-			? $this->update($job, $export, $connection, $token, $ctx)
-			: $this->create($job, $export, $connection, $token, $ctx);
+			? $this->update($job, $export, $connection, $target, $token, $ctx)
+			: $this->create($job, $export, $connection, $target, $token, $ctx);
 	}
 
 	/**
 	 * @param array<string, mixed> $job
 	 * @param array<string, mixed> $export
 	 * @param array<string, mixed> $connection
+	 * @param array<string, mixed> $target OnOrbitConnectionService::assignment()
 	 */
-	private function create(array $job, array $export, array $connection, string $token, TenantContext $ctx): string
+	private function create(array $job, array $export, array $connection, array $target, string $token, TenantContext $ctx): string
 	{
 		if ($export['export_status'] === 'success' && $export['task_id']) {
 			return $this->finish($job, 'skipped_duplicate', 'Firma ma już szansę w OnOrbit.');
 		}
 
 		$orgId = (int) $job['organization_id'];
-		$lists = (array) ($connection['folder']['lists'] ?? []);
+		$lists = (array) ($target['folder']['lists'] ?? []);
 		$prospect = $this->pipeline->prospectForCompany($orgId, (int) $export['company_id']);
 		// Firma w Mailing (Cold Mail) → lista Cold Mail folderu, inaczej Leads.
 		$kind = ($prospect['status'] ?? '') === 'mailing' && ! empty($lists['cold_mail']) ? 'cold_mail' : 'leads';
 		$listId = (int) ($lists[$kind] ?? 0);
 
 		if ($listId <= 0) {
-			return $this->handleError($job, $export, $connection, new OnOrbitError(OnOrbitError::CONFIG, 'Folder handlowca w OnOrbit nie ma listy Leads — kliknij „Testuj” w Ustawieniach → OnOrbit.'));
+			return $this->handleError($job, $export, $connection, new OnOrbitError(OnOrbitError::CONFIG, $target['folder'] ? 'Folder handlowca w OnOrbit nie ma listy Leads — kliknij „Testuj / odśwież” w Ustawieniach → OnOrbit.' : 'Handlowiec nie ma przypisanego folderu w Sales Pipeline OnOrbit (Ustawienia → OnOrbit).'));
 		}
 
 		$this->repo->updateExport((int) $export['id'], ['export_status' => 'running']);
@@ -176,7 +180,7 @@ class OnOrbitRunner
 			'status_id' => $statusId,
 			'description' => $content['block'],
 		];
-		$values = self::salesValues((array) ($list['data']['fields'] ?? []), $content, $connection, []);
+		$values = self::salesValues((array) ($list['data']['fields'] ?? []), $content, $target, []);
 
 		if ($values) {
 			$payload['custom_values'] = $values;
@@ -219,8 +223,9 @@ class OnOrbitRunner
 	 * @param array<string, mixed> $job
 	 * @param array<string, mixed> $export
 	 * @param array<string, mixed> $connection
+	 * @param array<string, mixed> $target OnOrbitConnectionService::assignment()
 	 */
-	private function update(array $job, array $export, array $connection, string $token, TenantContext $ctx): string
+	private function update(array $job, array $export, array $connection, array $target, string $token, TenantContext $ctx): string
 	{
 		$orgId = (int) $job['organization_id'];
 		$res = $this->client->getTask($token, (int) $export['task_id'], $orgId);
@@ -247,7 +252,7 @@ class OnOrbitRunner
 		}
 
 		$list = $this->client->getList($token, (int) ($task['list_id'] ?? $export['list_id']), $orgId);
-		$values = $list['error'] ? [] : self::salesValues((array) ($list['data']['fields'] ?? []), $content, $connection, (array) ($task['custom_values'] ?? []));
+		$values = $list['error'] ? [] : self::salesValues((array) ($list['data']['fields'] ?? []), $content, $target, (array) ($task['custom_values'] ?? []));
 
 		if ($values) {
 			$payload['custom_values'] = $values;
@@ -321,11 +326,11 @@ class OnOrbitRunner
 	 *
 	 * @param list<array<string, mixed>> $fields pola listy (GET /lists/{id})
 	 * @param array<string, mixed> $content wynik ClickUpTaskBuilder::build()
-	 * @param array<string, mixed> $connection
+	 * @param array<string, mixed> $target osoba w OnOrbit (onorbit_user_id → pole „Właściciel”)
 	 * @param array<string, mixed> $current custom_values zadania
 	 * @return array<string, mixed> id pola => wartość
 	 */
-	public static function salesValues(array $fields, array $content, array $connection, array $current): array
+	public static function salesValues(array $fields, array $content, array $target, array $current): array
 	{
 		$lead = (array) ($content['lead'] ?? []);
 		$company = (string) ($content['name'] ?? '');
@@ -334,7 +339,7 @@ class OnOrbitRunner
 			'contact' => $lead['contact'] ?? null,
 			'industry' => $content['industry'] ?? null,
 			'source' => 'Ugly but Rich',
-			'owner' => ! empty($connection['onorbit_user_id']) ? [(int) $connection['onorbit_user_id']] : null,
+			'owner' => ! empty($target['onorbit_user_id']) ? [(int) $target['onorbit_user_id']] : null,
 		];
 		$out = [];
 

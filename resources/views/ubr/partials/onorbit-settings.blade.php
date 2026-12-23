@@ -1,9 +1,9 @@
-{{-- Settings → Integrations → OnOrbit. Połączenie per użytkownik (token API OnOrbit), token szyfrowany po stronie serwera, nigdy nie wraca do przeglądarki. --}}
+{{-- Settings → Integrations → OnOrbit. Jeden token API dla organizacji (wkleja owner / admin) + przypisania handlowców do folderów; token szyfrowany po stronie serwera, nigdy nie wraca do przeglądarki. --}}
 <section id="onorbit" class="ubr-card p-5 space-y-4 scroll-mt-24" x-data="ubrOnOrbit" x-show="canConnect">
 	<div class="flex flex-wrap items-start gap-3">
 		<div class="flex-1 min-w-[220px]">
 			<h2 class="font-extrabold text-[16px]">OnOrbit</h2>
-			<p class="text-[12px] text-ink-muted">Eksport firm jako szans do Twojego folderu w Sales Pipeline OnOrbit (lista Leads, etap Cold; firmy w Cold Mail — lista Cold Mail). Każdy handlowiec łączy swoje konto osobno.</p>
+			<p class="text-[12px] text-ink-muted">Eksport firm jako szans do folderu opiekuna firmy w Sales Pipeline OnOrbit (lista Leads, etap Cold; firmy w Cold Mail — lista Cold Mail). Jeden token dla całej organizacji — łączy właściciel lub administrator, handlowcy niczego nie konfigurują.</p>
 		</div>
 		<template x-if="status">
 			<span :class="{ connected: 'ubr-badge-confirmed', reconnect_required: 'ubr-badge-danger', not_connected: 'ubr-badge-unavailable', not_configured: 'ubr-badge-unavailable' }[status.state] || 'ubr-badge-unavailable'"
@@ -22,44 +22,73 @@
 
 	<template x-if="status && status.configuration.configured">
 		<div class="space-y-4">
-			{{-- Połączenie --}}
+			{{-- Połączenie organizacji --}}
 			<div class="rounded-xl border border-line p-4 space-y-3">
 				<template x-if="!status.connected">
 					<div class="space-y-2 text-[13px]">
-						<p x-show="status.state === 'reconnect_required'" class="text-danger" x-text="'Token OnOrbit przestał działać (' + (status.last_error || 'brak dostępu') + '). Wklej nowy token.'"></p>
-						<ol class="list-decimal pl-5 space-y-1 text-ink-soft text-[12px]">
-							<li>W OnOrbit: <strong>Ustawienia → API → Nowy token</strong>.</li>
-							<li>Zakresy: <strong x-text="status.required_scopes.join(', ')"></strong>.</li>
-							<li>Wklej token poniżej — sprawdzimy zakresy i znajdziemy Twój folder handlowca w Sales Pipeline.</li>
-						</ol>
-						<form class="flex flex-wrap gap-2" @submit.prevent="connect()">
-							<input type="password" class="ubr-input flex-1 min-w-[220px]" x-model="token" placeholder="oo_…" autocomplete="off" spellcheck="false" aria-label="Token API OnOrbit" required>
-							<button class="ubr-btn-primary" :disabled="busy || !token.trim()">Połącz OnOrbit</button>
-						</form>
+						<p x-show="status.state === 'reconnect_required'" class="text-danger" x-text="'Token OnOrbit przestał działać (' + (status.last_error || 'brak dostępu') + ').' + (status.can_manage ? ' Wklej nowy token.' : '')"></p>
+						<p x-show="!status.can_manage" class="text-ink-muted">OnOrbit łączy właściciel lub administrator organizacji.</p>
+						<template x-if="status.can_manage">
+							<div class="space-y-2">
+								<ol class="list-decimal pl-5 space-y-1 text-ink-soft text-[12px]">
+									<li>W OnOrbit (konto administratora, które widzi foldery wszystkich handlowców): <strong>Ustawienia → Integracje i API → Nowy token</strong>.</li>
+									<li>Zakresy: <strong x-text="status.required_scopes.join(', ')"></strong>.</li>
+									<li>Wklej token poniżej — sprawdzimy zakresy, pobierzemy foldery handlowców z Sales Pipeline i dopasujemy handlowców po adresie e-mail.</li>
+								</ol>
+								<form class="flex flex-wrap gap-2" @submit.prevent="connect()">
+									<input type="password" class="ubr-input flex-1 min-w-[220px]" x-model="token" placeholder="oo_…" autocomplete="off" spellcheck="false" aria-label="Token API OnOrbit" required>
+									<button class="ubr-btn-primary" :disabled="busy || !token.trim()">Połącz OnOrbit</button>
+								</form>
+							</div>
+						</template>
 					</div>
 				</template>
 				<template x-if="status.connected">
 					<div class="space-y-2">
-						<div class="text-[13px]">Konto: <strong x-text="status.account?.name || '—'"></strong> · połączono <span x-text="$store.ubr.date(status.connected_at)"></span> · ostatni test <span x-text="$store.ubr.date(status.last_checked_at)"></span></div>
-						<div class="text-[12px] text-ink-muted">Folder handlowca: <strong class="text-ink" x-text="status.folder?.name || '—'"></strong> · listy: <span x-text="(status.folder?.lists || []).join(', ') || '—'"></span></div>
+						<div class="text-[13px]">Konto OnOrbit: <strong x-text="status.account?.name || '—'"></strong> · połączył(a) <span x-text="status.connected_by?.name || '—'"></span> · <span x-text="$store.ubr.date(status.connected_at)"></span> · ostatni test <span x-text="$store.ubr.date(status.last_checked_at)"></span></div>
+						<div class="text-[12px] text-ink-muted">Foldery handlowców w Sales Pipeline: <strong class="text-ink" x-text="status.folders"></strong></div>
 						<div class="text-[12px]" :class="status.token_expiring ? 'text-gold-deep font-semibold' : 'text-ink-muted'">
-							Token <code x-text="status.token_prefix + '…'"></code> ·
+							Token<template x-if="status.token_prefix"><code class="ml-1" x-text="status.token_prefix + '…'"></code></template> ·
 							<span x-text="status.token_expires_at ? 'wygasa ' + $store.ubr.date(status.token_expires_at) : 'bez daty wygaśnięcia'"></span>
 						</div>
-						<div class="flex flex-wrap gap-2">
-							<button type="button" class="ubr-btn-ghost ubr-btn-sm" @click="test()" :disabled="busy">Testuj połączenie</button>
+						<div class="flex flex-wrap gap-2" x-show="status.can_manage">
+							<button type="button" class="ubr-btn-ghost ubr-btn-sm" @click="test()" :disabled="busy">Testuj / odśwież foldery</button>
 							<button type="button" class="ubr-btn-ghost ubr-btn-sm" x-show="!confirmDisconnect" @click="confirmDisconnect = true">Rozłącz</button>
 							<span class="inline-flex gap-1.5 items-center" x-show="confirmDisconnect">
-								<span class="text-[12px] text-gold-deep">Zaplanowane eksporty tym połączeniem zostaną anulowane.</span>
+								<span class="text-[12px] text-gold-deep">Eksport zatrzyma się dla całej organizacji, zaplanowane operacje zostaną anulowane.</span>
 								<button type="button" class="ubr-btn-danger ubr-btn-sm" @click="disconnect()" :disabled="busy">Rozłącz</button>
 								<button type="button" class="ubr-btn-ghost ubr-btn-sm" @click="confirmDisconnect = false">Nie</button>
 							</span>
 						</div>
 						<template x-if="testResult"><p class="text-[12px] font-semibold" :class="testResult.ok ? 'text-money' : 'text-danger'" x-text="testResult.message"></p></template>
-						<p class="text-[11px] text-ink-muted">Rozłączenie usuwa token z Ugly but Rich. Sam token unieważnisz w OnOrbit (Ustawienia → API).</p>
+						<p class="text-[11px] text-ink-muted" x-show="status.can_manage">Nowy folder handlowca w OnOrbit pojawi się tutaj po „Testuj / odśwież foldery”. Rozłączenie usuwa token z Ugly but Rich; sam token unieważnisz w OnOrbit.</p>
 					</div>
 				</template>
 			</div>
+
+			{{-- Przypisania handlowców → osoba i folder w OnOrbit --}}
+			<template x-if="status.members.length">
+				<div class="rounded-xl border border-line p-4 space-y-3" data-onorbit-members>
+					<h3 class="font-extrabold text-[14px]" x-text="status.can_manage ? 'Handlowcy i ich foldery' : 'Twój folder w OnOrbit'"></h3>
+					<p class="text-[12px] text-ink-muted" x-show="status.can_manage">Szansa trafia do folderu opiekuna firmy. Dopasowanie po adresie e-mail jest automatyczne — zmień je, gdy ktoś ma w OnOrbit inny adres albo nie ma eksportować.</p>
+					<div class="space-y-2 text-[13px]">
+						<template x-for="m in status.members" :key="m.user_id">
+							<div class="grid gap-2 sm:grid-cols-[1fr_1fr_1fr] items-center">
+								<span class="font-semibold" x-text="m.name"></span>
+								<template x-if="status.can_manage">
+									<select class="ubr-input" x-model="assign[m.user_id]" :aria-label="'Osoba w OnOrbit dla: ' + m.name">
+										<option value="">Automatycznie (e-mail)</option>
+										<option value="0">Bez eksportu</option>
+										<template x-for="p in status.people" :key="p.id"><option :value="String(p.id)" x-text="p.name + ' — ' + p.folder"></option></template>
+									</select>
+								</template>
+								<span :class="m.folder ? 'text-ink' : 'text-ink-muted'" x-text="m.folder ? 'Folder: ' + m.folder + (m.source === 'email' ? ' (e-mail)' : '') : (m.source === 'manual' && !m.onorbit_user_id ? 'Bez eksportu' : 'Brak folderu w OnOrbit')"></span>
+							</div>
+						</template>
+					</div>
+					<button type="button" class="ubr-btn-primary ubr-btn-sm" x-show="status.can_manage" @click="saveMembers()" :disabled="busy">Zapisz przypisania</button>
+				</div>
+			</template>
 
 			{{-- Szansa po „Przejmij firmę” (ustawienie organizacji, domyślnie wyłączone) --}}
 			<template x-if="status.claim_sync">
@@ -68,7 +97,7 @@
 						<h3 class="font-extrabold text-[14px] flex-1">Szanse po przejęciu firmy</h3>
 						<span :class="status.claim_sync.enabled ? 'ubr-badge-confirmed' : 'ubr-badge-unavailable'" x-text="status.claim_sync.enabled ? 'Włączone' : 'Wyłączone'"></span>
 					</div>
-					<p class="text-[12px] text-ink-muted">Po kliknięciu „Przejmij firmę” aplikacja tworzy w tle jedną szansę w folderze osoby przejmującej (lista Leads, etap Cold), a po znalezieniu decydenta uzupełnia opis i puste pola. Etapu ani listy w OnOrbit aplikacja nie zmienia.</p>
+					<p class="text-[12px] text-ink-muted">Po kliknięciu „Przejmij firmę” aplikacja tworzy w tle jedną szansę w folderze osoby przejmującej (wg przypisania powyżej) (lista Leads, etap Cold), a po znalezieniu decydenta uzupełnia opis i puste pola. Etapu ani listy w OnOrbit aplikacja nie zmienia.</p>
 					<label class="flex items-start gap-2 text-[13px]" x-show="status.claim_sync.can_manage"><input type="checkbox" class="mt-0.5" :checked="status.claim_sync.enabled" @change="saveClaimSync({ enabled: $event.target.checked })" :disabled="busy"> <span>Twórz szansę w OnOrbit po przejęciu firmy (cała organizacja)</span></label>
 					<p class="text-[12px] text-ink-muted" x-show="!status.claim_sync.can_manage">Ustawienie zmienia właściciel lub administrator organizacji.</p>
 				</div>
@@ -81,7 +110,7 @@
 						<h3 class="font-extrabold text-[14px] flex-1">Etapy z OnOrbit → Pipeline</h3>
 						<span :class="stageSync.enabled ? 'ubr-badge-confirmed' : 'ubr-badge-unavailable'" x-text="stageSync.enabled ? 'Włączone' : 'Wyłączone'"></span>
 					</div>
-					<p class="text-[12px] text-ink-muted">Gdy szansa w OnOrbit zmieni etap albo trafi na listę Cold Mail, aplikacja w ciągu ok. 5 minut ustawi wybrany status w Pipeline i — jeśli wskażesz kampanię — przygotuje <strong>szkic</strong> sekwencji dla opiekuna (nic się nie wysyła bez zatwierdzenia). Działa dla szans utworzonych przez Ugly but Rich; odczyt tokenami połączonych handlowców.</p>
+					<p class="text-[12px] text-ink-muted">Gdy szansa w OnOrbit zmieni etap albo trafi na listę Cold Mail, aplikacja w ciągu ok. 5 minut ustawi wybrany status w Pipeline i — jeśli wskażesz kampanię — przygotuje <strong>szkic</strong> sekwencji dla opiekuna (nic się nie wysyła bez zatwierdzenia). Działa dla szans utworzonych przez Ugly but Rich; odczyt tokenem organizacji.</p>
 					<template x-if="stageSync.can_manage">
 						<div class="space-y-3 text-[13px]">
 							<div class="space-y-2">

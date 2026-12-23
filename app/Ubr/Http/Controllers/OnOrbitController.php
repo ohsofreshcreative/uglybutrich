@@ -29,10 +29,10 @@ class OnOrbitController
 		return $this->connections->status($ctx) + ['claim_sync' => $this->exports->claimSyncStatus($ctx)];
 	}
 
-	/** Wklejony token API OnOrbit — sprawdzenie (zakresy, folder handlowca) i zapis zaszyfrowany. */
+	/** Token API OnOrbit organizacji (owner / admin) — sprawdzenie (zakresy, foldery handlowców, osoby) i zapis zaszyfrowany. */
 	public function connect(WP_REST_Request $request): array
 	{
-		$ctx = $this->tenants->require('onorbit.connect');
+		$ctx = $this->tenants->require('organization.update');
 		$this->connections->connect($ctx, (string) ($request->get_json_params()['token'] ?? ''));
 
 		return $this->status();
@@ -40,12 +40,21 @@ class OnOrbitController
 
 	public function test(): array
 	{
-		return $this->connections->test($this->tenants->require('onorbit.connect'));
+		return $this->connections->test($this->tenants->require('organization.update'));
 	}
 
 	public function disconnect(): array
 	{
-		$this->connections->disconnect($this->tenants->require('onorbit.connect'));
+		$this->connections->disconnect($this->tenants->require('organization.update'));
+
+		return $this->status();
+	}
+
+	/** Przypisania handlowców → osoba i folder w OnOrbit (owner / admin). */
+	public function saveMembers(WP_REST_Request $request): array
+	{
+		$ctx = $this->tenants->require('organization.update');
+		$this->connections->saveMembers($ctx, (array) $request->get_json_params());
 
 		return $this->status();
 	}

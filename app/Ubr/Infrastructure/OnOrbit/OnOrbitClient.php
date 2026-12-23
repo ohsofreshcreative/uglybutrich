@@ -103,6 +103,16 @@ class OnOrbitClient
 		return $this->request($token, 'GET', '/sales/pipeline', null, [], $organizationId);
 	}
 
+	/**
+	 * Członkowie workspace (paginacja kursorowa; e-mail służy wyłącznie do dopasowania handlowców, nie jest zapisywany).
+	 *
+	 * @param array<string, mixed> $query
+	 */
+	public function users(string $token, array $query = [], ?int $organizationId = null): array
+	{
+		return $this->request($token, 'GET', '/users', null, $query, $organizationId);
+	}
+
 	public function getList(string $token, int $listId, ?int $organizationId = null): array
 	{
 		return $this->request($token, 'GET', '/lists/' . $listId, null, [], $organizationId);

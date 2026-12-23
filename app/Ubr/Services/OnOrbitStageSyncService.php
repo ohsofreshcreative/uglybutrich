@@ -24,8 +24,8 @@ use Throwable;
  * Etap szansy w Sales Pipeline OnOrbit → status w Pipeline Ugly but Rich (kierunek OnOrbit → UBR, bez pętli: aplikacja
  * nigdy nie zmienia etapu ani listy szansy w OnOrbit).
  *
- * - Odczyt w tle (co ~5 min): `GET /sales/opportunities?updated_since=` tokenem każdego połączonego handlowca (każdy widzi
- *   co najmniej swój folder). Szansa ↔ firma wyłącznie przez zapisane powiązanie eksportu (`task_id`), nigdy po nazwie.
+ * - Odczyt w tle (co ~5 min): `GET /sales/opportunities?updated_since=` tokenem organizacji (OnOrbitConnectionService).
+ *   Szansa ↔ firma wyłącznie przez zapisane powiązanie eksportu (`task_id`), nigdy po nazwie.
  * - Wyzwalacz = lista Cold Mail (rola listy folderu, w niej szansa ma etap Cold / Contacting) albo etap lejka.
  * - Ostatni widziany wyzwalacz = `ubr_onorbit_exports.stage` / `list_kind` — reguła działa tylko przy ZMIANIE w OnOrbit,
  *   więc ręczna zmiana statusu w aplikacji nie jest nadpisywana przy każdej edycji szansy. Zmiana = zdarzenie `onorbit_stage`.
@@ -234,8 +234,10 @@ class OnOrbitStageSyncService
 		$kinds = [];
 
 		foreach ($connections as $c) {
-			foreach ((array) ($c['folder']['lists'] ?? []) as $kind => $listId) {
-				$kinds[(int) $listId] = (string) $kind;
+			foreach ((array) ($c['folder']['folders'] ?? []) as $f) {
+				foreach ((array) ($f['lists'] ?? []) as $kind => $listId) {
+					$kinds[(int) $listId] = (string) $kind;
+				}
 			}
 		}
 
